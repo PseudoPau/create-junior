@@ -9,15 +9,15 @@ const copy = value => structuredClone(value);
 
 export class WorkshopViewport {
   constructor(element, callbacks = {}) {
-    this.element = element; this.callbacks = callbacks; this.parts = []; this.meshes = []; this.mode = 'select'; this.selectedId = null; this.measurePoints = []; this.measureSnapTypes=[]; this.snapMarker=null; this.hiddenIds = new Set(); this.inspection = null; this.cameraMotion = null; this.hardwareData = []; this.hardwareObjects = []; this.hardwareVisible = true; this.exploded = false; this.partDisplayOffsets = new Map();
+    this.element = element; this.callbacks = callbacks; this.parts = []; this.meshes = []; this.mode = 'select'; this.selectedId = null; this.hoveredId = null; this.measurePoints = []; this.measureSnapTypes=[]; this.snapMarker=null; this.hiddenIds = new Set(); this.inspection = null; this.cameraMotion = null; this.hardwareData = []; this.hardwareObjects = []; this.hardwareVisible = true; this.exploded = false; this.partDisplayOffsets = new Map(); this.materials = {};
     this.joints=[];this.jointGroup=null;this.inspectionView=null;this.highlightIds=new Set();
-    this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#eff1eb');
+    this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#ecebe6');
     this.camera = new THREE.PerspectiveCamera(40, 1, 1, 1000000); this.camera.position.set(1100, 850, 1300);
     this.renderer = new THREE.WebGLRenderer({ antialias: true }); this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); this.renderer.outputColorSpace = THREE.SRGBColorSpace; element.append(this.renderer.domElement);
     this.renderer.domElement.setAttribute('role','img');this.renderer.domElement.setAttribute('aria-label','可旋转、缩放、选择和聚焦的家具三维模型');this.renderer.domElement.style.touchAction='none';
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x909b81, 2.5));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xa6a39b, 2.5));
     const light = new THREE.DirectionalLight(0xffffff, 2); light.position.set(800, 1500, 1100); this.scene.add(light);
-    this.grid = new THREE.GridHelper(2400, 24, 0xd0d9c7, 0xe1e6da);this.grid.material.transparent=true;this.grid.material.opacity=.5;this.grid.position.y=-.5; this.scene.add(this.grid);
+    this.grid = new THREE.GridHelper(2400, 24, 0xc9c7c0, 0xdedcd6);this.grid.material.transparent=true;this.grid.material.opacity=.42;this.grid.position.y=-.5; this.scene.add(this.grid);
     this.group = new THREE.Group(); this.scene.add(this.group);
     this.hardwareGroup = new THREE.Group(); this.scene.add(this.hardwareGroup);
     this.hardwareGuides = new THREE.Group(); this.scene.add(this.hardwareGuides);
@@ -30,9 +30,9 @@ export class WorkshopViewport {
     this.renderer.domElement.addEventListener('pointerdown', () => this.cancelCameraMotion(), { capture:true });
     this.renderer.domElement.addEventListener('wheel', () => this.cancelCameraMotion(), { passive:true, capture:true });
     this.renderer.domElement.addEventListener('pointerdown', event => { this.pointerStart = { x: event.clientX, y: event.clientY, button: event.button, transform: !!this.transform.axis }; });
-    this.renderer.domElement.addEventListener('pointermove', event => this.hoverMeasure(event));
-    this.renderer.domElement.addEventListener('pointerleave', () => this.clearHoverMeasure());
-    this.renderer.domElement.addEventListener('pointerup', event => this.pick(event));
+    this.renderer.domElement.addEventListener('pointermove', event => this.handlePointerMove(event));
+    this.renderer.domElement.addEventListener('pointerleave', () => { this.clearHoverMeasure(); this.clearHoverPart(); });
+    this.renderer.domElement.addEventListener('pointerup', event => { this.pick(event); this.pointerStart = null; this.hoverPart(event); });
     this.renderer.domElement.addEventListener('dblclick',event=>{if(this.mode!=='select')return;const hit=this.partAt(event);if(hit){this.setSelection(hit.object.userData.partId,true);this.focus(hit.object.userData.partId);}});
     this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(element); this.resize();
     this.dimensionLayer=document.createElement('div');this.dimensionLayer.className='model-dimensions';element.append(this.dimensionLayer);this.dimensionLabels=[];
@@ -44,12 +44,12 @@ export class WorkshopViewport {
   captureView(){return {position:this.camera.position.toArray(),target:this.controls.target.toArray()};}
   refreshTheme(){
     const resolved=(name,fallback)=>{if(!getComputedStyle(this.element).getPropertyValue(name).trim())return fallback;const probe=document.createElement('span');probe.style.color='var('+name+')';probe.style.display='none';this.element.append(probe);const value=getComputedStyle(probe).color;probe.remove();return value;};
-    this.palette={background:resolved('--canvas','#eff1eb'),accent:resolved('--accent','#b95d40'),line:resolved('--line','#d0d9c7'),wood:'#c7ad83',edge:'#9c886c'};
+    this.palette={background:resolved('--canvas','#ecebe6'),accent:resolved('--accent','#353733'),line:resolved('--line','#d2d0c9'),wood:'#c7b48d',selectedWood:'#d9bd7b',hoverWood:'#d2c29f',edge:'#90836e',selectedEdge:'#66583f'};
     this.scene.background.set(this.palette.background);this.grid.material.vertexColors=false;this.grid.material.color.set(this.palette.line);this.grid.material.needsUpdate=true;this.applyAppearance();
     this.dimensionLines?.traverse(child=>child.material?.color?.set(this.palette.accent));
   }
   restoreView(view){if(view)this.moveCamera(new THREE.Vector3(...view.target),new THREE.Vector3(...view.position));}
-  highlightParts(ids){this.clearInspection();this.highlightIds=new Set(ids);this.applyAppearance();}
+  highlightParts(ids){this.hoveredId=null;this.highlightIds=new Set(ids);this.applyAppearance();}
   setDimensions(items){
     this.dimensionLayer.replaceChildren();this.dimensionLabels=[];this.release(this.dimensionLines);this.dimensionLines.clear();
     for(const item of items){
@@ -151,17 +151,20 @@ export class WorkshopViewport {
       const marker = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({ color:0x44806d })); marker.userData.feature = feature.id; mesh.add(marker);
     }
   }
-  load(parts, { fit = false, hardware, joints } = {}) {
+  load(parts, { fit = false, hardware, joints, materials } = {}) {
     const wasEmpty = !this.parts.length; this.transform.detach(); this.release(this.group); this.group.clear(); this.meshes = []; this.parts = copy(parts || []);
     this.release(this.hardwareGroup); this.hardwareGroup.clear(); this.hardwareObjects = [];
     this.hardwareData = copy(hardware === undefined ? (this.parts.length ? this.hardwareData : []) : hardware);
     if(joints!==undefined)this.joints=copy(joints||[]);
+    if(materials!==undefined)this.materials=copy(materials||{});
     const validParts=new Set(this.parts.map(part=>part.id));this.hiddenIds=new Set([...this.hiddenIds].filter(id=>validParts.has(id)));this.highlightIds=new Set([...this.highlightIds].filter(id=>validParts.has(id)));
     for (const instance of this.hardwareData) { if (!this.parts.some(part => part.id === instance.part_id)) continue; const object = hardwareObject(instance); if (object) { this.hardwareGroup.add(object); this.hardwareObjects.push(object); } }
     for (const part of this.parts) {
-      const material = new THREE.MeshStandardMaterial({ color: part.id === this.selectedId ? '#dc9d6c' : '#c7ad83', roughness:.85, metalness:0 });
-      const mesh = new THREE.Mesh(this.geometry(part),material); mesh.position.fromArray(part.position_mm); mesh.rotation.set(...part.rotation_deg.map(degrees)); mesh.userData.partId = part.id; mesh.visible = !this.hiddenIds.has(part.id);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25),new THREE.LineBasicMaterial({color:0x9c886c,transparent:true,opacity:.5})); mesh.add(edges); this.addFeatures(mesh,part); this.group.add(mesh); this.meshes.push(mesh);
+      const requested=this.materials?.[part.material_id]?.properties?.color;
+      const baseColor=typeof requested==='string'&&/^#[0-9a-f]{6}$/i.test(requested)?requested:'#c7b48d';
+      const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness:.86, metalness:0 });
+      const mesh = new THREE.Mesh(this.geometry(part),material); mesh.position.fromArray(part.position_mm); mesh.rotation.set(...part.rotation_deg.map(degrees)); mesh.userData.partId = part.id; mesh.userData.baseColor=baseColor; mesh.visible = !this.hiddenIds.has(part.id);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25),new THREE.LineBasicMaterial({color:0x9c886c,transparent:true,opacity:.5})); edges.userData.edge=true; mesh.add(edges); this.addFeatures(mesh,part); this.group.add(mesh); this.meshes.push(mesh);
     }
     if (!this.parts.some(part => part.id === this.selectedId)) this.selectedId = null;
     if (this.inspection) {
@@ -171,11 +174,19 @@ export class WorkshopViewport {
     if(this.jointGroup)this.resolveJointInspection();
     this.updateHardwareLayout(); this.applyAppearance(); this.attachTransform(); this.clearMeasurement(); if ((wasEmpty || fit) && this.parts.length) this.setView('fit');
   }
-  setSelection(id, notify = false, event = null) { this.selectedId = this.parts.some(part=>part.id===id)?id:null;this.highlightIds=new Set(); this.applyAppearance(); this.attachTransform(); if (notify) this.callbacks.onSelect?.(this.selectedId, event); }
+  setSelection(id, notify = false, event = null) { this.selectedId = this.parts.some(part=>part.id===id)?id:null;this.hoveredId=null;this.highlightIds=new Set(); this.applyAppearance(); this.attachTransform(); if (notify) this.callbacks.onSelect?.(this.selectedId, event); }
   attachTransform() { const mesh = this.meshes.find(item => item.userData.partId === this.selectedId && item.visible); if (mesh && ['translate','rotate','scale'].includes(this.mode)) { this.transform.attach(mesh); this.transform.setMode(this.mode); this.transform.setSpace('local'); } else this.transform.detach(); }
-  setTool(mode) { if (['measure','translate','rotate','scale','mirror'].includes(mode)) this.clearInspection(); if (mode === 'mirror') { this.mirrorSelected(); return; } this.mode = mode; this.attachTransform(); this.clearMeasurement(); this.renderer.domElement.style.cursor = mode === 'measure' ? 'crosshair' : 'default'; }
+  setTool(mode) { if (['measure','translate','rotate','scale','mirror'].includes(mode)) this.clearInspection(); if (mode === 'mirror') { this.mirrorSelected(); return; } this.mode = mode; if(mode!=='select')this.clearHoverPart(); this.attachTransform(); this.clearMeasurement(); this.renderer.domElement.style.cursor = mode === 'measure' ? 'crosshair' : 'default'; }
   setVisible(id, visible) { visible ? this.hiddenIds.delete(id) : this.hiddenIds.add(id); const mesh = this.meshes.find(item => item.userData.partId === id); if (mesh) mesh.visible = visible; this.updateHardwareLayout(); this.attachTransform(); }
   partAt(event){const rect=this.renderer.domElement.getBoundingClientRect();if(!rect.width||!rect.height)return null;this.pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);this.scene.updateMatrixWorld(true);this.raycaster.setFromCamera(this.pointer,this.camera);return this.raycaster.intersectObjects(this.meshes.filter(mesh=>mesh.visible),false)[0]||null;}
+  handlePointerMove(event){if(this.mode==='measure')this.hoverMeasure(event);else this.hoverPart(event);}
+  hoverPart(event){
+    if(this.mode!=='select'||event.buttons||this.draggingTransform)return;
+    const id=this.partAt(event)?.object.userData.partId||null;
+    if(id===this.hoveredId)return;
+    this.hoveredId=id;this.renderer.domElement.style.cursor=id?'pointer':'default';this.applyAppearance();
+  }
+  clearHoverPart(){if(this.hoveredId===null)return;this.hoveredId=null;if(this.mode==='select')this.renderer.domElement.style.cursor='default';this.applyAppearance();}
   pick(event) {
     const start = this.pointerStart; if (!start || start.button !== 0 || start.transform || Math.hypot(event.clientX-start.x,event.clientY-start.y)>4) return;
     if (!['select','measure'].includes(this.mode)) return;
@@ -297,15 +308,19 @@ export class WorkshopViewport {
   }
   // Inspection is presentation-only: it never changes part transforms or visibility choices.
   applyAppearance() {
+    const selectionActive=!!this.selectedId||this.highlightIds.size>0||!!this.jointGroup?.partIds?.size;
     for (const mesh of this.meshes) {
       const involved = this.inspection?.partIds.has(mesh.userData.partId);
-      const faded = !!this.inspection && !involved;
-      const transparent = !!this.inspection;
-      const highlighted=involved||this.highlightIds.has(mesh.userData.partId)||this.jointGroup?.partIds.has(mesh.userData.partId)||mesh.userData.partId===this.selectedId;
-      mesh.visible=!this.hiddenIds.has(mesh.userData.partId)&&(!this.inspection||involved);
-      mesh.material.color.set(this.palette?.wood||'#c7ad83');
+      const selected=this.highlightIds.has(mesh.userData.partId)||this.jointGroup?.partIds.has(mesh.userData.partId)||mesh.userData.partId===this.selectedId;
+      const highlighted=this.inspection?involved:selected;
+      const hovered=mesh.userData.partId===this.hoveredId&&!highlighted;
+      const dimmed=this.inspection?!involved:selectionActive&&!highlighted;
+      const transparent=!!this.inspection||dimmed;
+      mesh.visible=!this.hiddenIds.has(mesh.userData.partId);
+      mesh.material.color.set(highlighted?(this.palette?.selectedWood||'#d9bd7b'):hovered?(this.palette?.hoverWood||'#d2c29f'):(mesh.userData.baseColor||this.palette?.wood||'#c7b48d'));
+      if(mesh.material.emissive){mesh.material.emissive.set(highlighted?'#251c0d':'#000000');mesh.material.emissiveIntensity=highlighted?.08:0;}
       if (mesh.material.transparent !== transparent) { mesh.material.transparent = transparent; mesh.material.needsUpdate = true; }
-      mesh.material.opacity = involved ? .14 : 1;
+      mesh.material.opacity = this.inspection ? (involved?.34:.065) : dimmed ? .2 : 1;
       mesh.material.depthWrite = !transparent;
       for (const child of mesh.children) {
         if (!child.material) continue;
@@ -317,12 +332,18 @@ export class WorkshopViewport {
           child.material.opacity = this.inspection ? (emphasized ? 1 : .16) : .6;
           child.material.depthTest = true;
           child.renderOrder = emphasized ? 20 : 0;
-        } else {child.material.color.set(highlighted?this.palette.accent:this.palette.edge);child.material.opacity=highlighted?1:.45;}
+        } else if(child.userData.edge){
+          child.material.color.set(highlighted?this.palette.selectedEdge:hovered?'#7d725f':this.palette.edge);
+          child.material.opacity=highlighted?.95:hovered?.78:dimmed?.1:.42;
+          child.renderOrder=highlighted||hovered?5:0;
+        }
       }
     }
+    const selectedParts=new Set([this.selectedId,...this.highlightIds].filter(Boolean));
+    const relatedJoints=new Set(this.joints.filter(joint=>(joint.part_ids||[]).some(id=>selectedParts.has(id))).map(joint=>joint.id));
     for (const object of this.hardwareObjects) {
-      const involved = this.hardwareInInspection(object.userData.hardware), faded = !!this.inspection && !involved;
-      object.visible=this.hardwareVisible&&!this.hiddenIds.has(object.userData.hardware.part_id)&&(!this.inspection||involved)&&(!this.jointGroup||this.jointGroup.defined||!this.jointGroup.jointIds.has(object.userData.hardware.joint_id));
+      const instance=object.userData.hardware,involved = this.hardwareInInspection(instance),inGroup=!this.jointGroup||this.jointGroup.jointIds.has(instance.joint_id),unrelated=selectedParts.size>0&&!this.inspection&&!this.jointGroup&&!relatedJoints.has(instance.joint_id),faded = (!!this.inspection && !involved)||unrelated;
+      object.visible=this.hardwareVisible&&!this.hiddenIds.has(instance.part_id)&&inGroup&&(!this.inspection||involved);
       object.traverse(child => { if (!child.material) return; const material = child.material;
         material.color.copy(child.userData.baseColor); if (involved && material.metalness > .5) material.color.set('#cc8042');
         if (material.transparent !== faded) { material.transparent = faded; material.needsUpdate = true; }
@@ -334,10 +355,10 @@ export class WorkshopViewport {
     if (!this.inspection) return false;
     return this.inspection.jointId ? instance.joint_id === this.inspection.jointId : this.inspection.partIds.has(instance.part_id) && this.inspection.featureIds.has(instance.feature_id);
   }
-  setHardwareVisible(value) { this.hardwareVisible = !!value; this.updateHardwareLayout(); }
+  setHardwareVisible(value) { this.hardwareVisible = !!value; this.updateHardwareLayout(); this.applyAppearance(); }
   setExploded(value) {
     this.exploded = !!value; this.clearMeasurement();
-    if(this.jointGroup){this.setJointGroup(this.jointGroup.source,{mode:value?'exploded':'whole',label:this.jointGroup.label,defined:this.jointGroup.defined});}
+    if(this.jointGroup){this.setJointGroup(this.jointGroup.source,{mode:value?'exploded':'whole',label:this.jointGroup.label,defined:this.jointGroup.defined,onModeChange:this.jointGroup.onModeChange});}
     else if (this.inspection) this.inspectConnection([...this.inspection.partIds], [...this.inspection.featureIds], this.inspection.jointId);
     else { this.updateHardwareLayout(); this.applyAppearance(); }
   }
@@ -436,6 +457,7 @@ export class WorkshopViewport {
     const changed=previous?.key!==key||previous?.mode!==mode;
     if(previous?.key!==key&&this.inspectionView){this.cancelCameraMotion();this.camera.position.fromArray(this.inspectionView.position);this.controls.target.fromArray(this.inspectionView.target);this.controls.update();this.inspectionView=null;}
     if(mode!=='whole'&&!this.inspectionView)this.inspectionView=this.captureView();
+    this.selectedId=null;this.highlightIds=new Set();this.hoveredId=null;
     this.jointGroup={key,source:copy(group),mode,label,defined:!!defined,onModeChange,
       jointIds:new Set(group.joint_ids||[]),partIds:new Set(group.part_ids||[]),representativeId:previous?.key===key?previous.representativeId:null};
     this.resolveJointInspection();this.exploded=mode==='exploded';this.mode='select';this.attachTransform();this.clearMeasurement();this.updateHardwareLayout();this.applyAppearance();
@@ -472,6 +494,10 @@ export class WorkshopViewport {
     }
     const width=this.element.clientWidth,height=this.element.clientHeight;this.camera.updateMatrixWorld();let chosen=null;
     for(const anchor of candidates){const vector=anchor.clone().sub(this.camera.position),distance=vector.length();this.raycaster.set(this.camera.position,vector.normalize());const hit=this.raycaster.intersectObjects(this.meshes.filter(mesh=>mesh.visible),false)[0];if(hit&&hit.distance<distance-1.5)continue;const point=anchor.clone().project(this.camera),x=(point.x+1)*width/2,y=(1-point.y)*height/2;if(point.z< -1||point.z>1||x<35||x>width-35||y<35||y>height-35)continue;chosen={x,y};break;}
+    if(!chosen){
+      const bounds=new THREE.Box3();for(const mesh of this.meshes)if(mesh.visible&&group.partIds.has(mesh.userData.partId))bounds.expandByObject(mesh);
+      if(!bounds.isEmpty()){const point=bounds.getCenter(new THREE.Vector3()).project(this.camera),x=(point.x+1)*width/2,y=(1-point.y)*height/2;if(point.z>=-1&&point.z<=1)chosen={x:Math.min(width-80,Math.max(80,x)),y:Math.min(height-45,Math.max(45,y))};}
+    }
     button.hidden=!chosen;if(chosen){button.style.left=chosen.x+'px';button.style.top=chosen.y+'px';}
   }
   inspectConnection(partIds = [], featureIds = [], jointId = null) {

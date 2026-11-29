@@ -424,6 +424,15 @@ def list_exports(project_id: UUID):
     return {'exports':sorted(records, key=lambda item:item['revision'], reverse=True)}
 
 
+@router.get('/projects/{project_id}/exports/{revision}')
+def get_export(project_id: UUID, revision: int):
+    api.load(project_id)
+    manifest = export_dir(project_id, revision) / 'manifest.json'
+    if not manifest.exists():
+        raise HTTPException(404, '这个版本尚未生成加工包。')
+    return json.loads(manifest.read_text(encoding='utf-8'))
+
+
 def artifact(project_id: UUID, revision: int, name: str, media: str):
     api.load(project_id)
     directory = export_dir(project_id, revision)

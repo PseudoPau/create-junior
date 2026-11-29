@@ -48,6 +48,37 @@ class EditPreview(FitRequest):
         return self
 
 
+class BatchEditItem(Record):
+    key: Literal['seat_height_mm', 'seat_depth_mm', 'seat_width_mm',
+                 'back_angle_deg', 'seat_tilt_deg', 'seat_back_angle_deg']
+    value: float = Field(ge=-90, le=2000, allow_inf_nan=False)
+    decision: str = Field(default='adopt', pattern='^(custom|adopt)$')
+
+    @model_validator(mode='after')
+    def valid_dimension_value(self):
+        if self.key == 'seat_tilt_deg':
+            if self.value > 90:
+                raise ValueError('座面倾角必须在 -90° 到 90° 之间')
+        elif self.value < 0:
+            raise ValueError('尺寸不能为负数')
+        elif self.key == 'seat_back_angle_deg' and self.value > 180:
+            raise ValueError('座背夹角必须在 0° 到 180° 之间')
+        return self
+
+
+class BatchEditPreview(Record):
+    expected_revision: int = Field(ge=1)
+    edits: list[BatchEditItem] = Field(min_length=1, max_length=6)
+    allow_redesign: bool = False
+
+    @model_validator(mode='after')
+    def unique_keys(self):
+        keys = [item.key for item in self.edits]
+        if len(keys) != len(set(keys)):
+            raise ValueError('一批适己建议不能重复修改同一个尺寸')
+        return self
+
+
 class SaveProfile(BodyProfile):
     expected_revision: int = Field(ge=1)
     module_id: str
@@ -293,6 +324,77 @@ def create_domain_router(store_source):
             proposal['source'] = 'dimension_edit'
             proposal['edit'] = {'module_id': module_id, 'key': body.key, 'value': body.value,
                                 'current_value': result['current_value'] + 90 if body.key == 'seat_back_angle_deg' else result['current_value']}
+            store().save_proposal(project.id, proposal)
+            return proposal
+
+    @router.post('/projects/{project_id}/modules/{module_id}/batch-edit-preview')
+    def batch_edit_preview(project_id: UUID, module_id: str, body: BatchEditPreview):
+        """Compile selected fit suggestions into one preview and one revision.
+
+        The batch is atomic: an unsupported or preservation-conflicting item
+        prevents every edit from becoming a candidate. No intermediate project
+        revision or proposal is written.
+        """
+        with store().lock:
+            project = load(project_id)
+            if project.revision != body.expected_revision:
+                raise HTTPException(409, '设计已变化，保留选择并重新预览')
+            module_for(project, module_id)
+            original = baseline_project(store(), project)
+            working, _ = with_advice(project)
+            summaries, edit_records, changed_part_ids = [], [], set()
+            patch_keys = ['parts', 'joints', 'modules', 'assumptions', 'scope_reason']
+
+            for item in body.edits:
+                module = module_for(working, module_id)
+                try:
+                    edit_key, edit_value = legacy_edit(working, module_id, item.key, item.value)
+                except ValueError as error:
+                    raise HTTPException(422, {'code': 'agent_required', 'message': str(error),
+                        'module_id': module_id, 'key': item.key, 'requested_value': item.value})
+
+                original_module = next((entry for entry in original.modules if entry.id == module_id), None) if original else None
+                dimensions = actual_dimensions(working, module)
+                baseline_dimensions = actual_dimensions(original, original_module) if original_module else {}
+                preserved_value = baseline_dimensions.get(edit_key, dimensions.get(edit_key))
+                differs = preserved_value is not None and not isclose(preserved_value, edit_value, abs_tol=.01)
+                bounds = verified_range(project, item.key, legacy_back=item.key == 'seat_back_angle_deg')
+                within_verified = bool(bounds and bounds['min'] <= item.value <= bounds['max'])
+                if (project.design_intent != 'redesign' and differs and edit_key != 'seat_height_mm'
+                        and not within_verified and not body.allow_redesign):
+                    raise HTTPException(409, {'code': 'preservation_decision',
+                        'message': '所选建议中有尺寸超出已校核的保型范围。取消该项，或明确作为改款预览；原版仍会保留。',
+                        'key': item.key,
+                        'original_value': preserved_value + 90 if item.key == 'seat_back_angle_deg' else preserved_value,
+                        'requested_value': item.value,
+                        'can_redesign': True})
+
+                try:
+                    result = fit_preview(working, module_id, edit_key, edit_value)
+                except ValueError as error:
+                    raise HTTPException(422, {'code': 'agent_required', 'message': str(error),
+                        'module_id': module_id, 'key': item.key, 'requested_value': item.value})
+                data = {**working.model_dump(mode='json'), **result['patch']}
+                next_module = next(entry for entry in data['modules'] if entry['id'] == module_id)
+                next_module['decisions'][edit_key] = item.decision
+                working = Project.model_validate(data)
+                changed_part_ids.update(result['changed_part_ids'])
+                summaries.append(f"{LABELS[item.key]} {item.value:g} {'°' if item.key.endswith('_deg') else 'mm'}")
+                edit_records.append({'key': item.key, 'value': item.value,
+                                     'current_value': result['current_value'] + 90 if item.key == 'seat_back_angle_deg' else result['current_value']})
+
+            data = working.model_dump(mode='json')
+            patch = {key: data[key] for key in patch_keys}
+            if body.allow_redesign:
+                patch['design_intent'] = 'redesign'
+            summary = '适己调整：' + '；'.join(summaries) + ('；作为改款保留原版。' if body.allow_redesign else '。')
+            try:
+                proposal = build_proposal(project, summary, patch)
+            except ValueError as error:
+                raise HTTPException(422, str(error))
+            proposal['source'] = 'fit_batch'
+            proposal['edit'] = {'module_id': module_id, 'items': edit_records,
+                                'changed_part_ids': sorted(changed_part_ids)}
             store().save_proposal(project.id, proposal)
             return proposal
 

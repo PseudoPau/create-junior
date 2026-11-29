@@ -83,6 +83,93 @@ def test_confirmed_dimensions_survive_restart_and_unrelated_rename(workspace):
     assert choose(review_projection(renamed), "dimension", "seat_height_mm")["confirmed"] is True
 
 
+def test_prepare_production_accepts_current_dimensions_in_one_revision(workspace):
+    client, store, project, url = workspace
+    before = review_projection(project)
+    response = client.post(url + "/review/prepare-production", json={
+        "expected_revision": project.revision,
+    })
+    assert response.status_code == 200, response.text
+    review = response.json()
+    assert review["revision"] == project.revision + 1
+    assert all(item["confirmed"] for item in review["dimensions"])
+    assert all(item["decision"] == "adopt" for item in review["dimensions"])
+    assert all(not item["confirmed"] for item in review["board_groups"])
+    assert all(not item["confirmed"] for item in review["node_groups"])
+    assert review["remaining"] == len(before["board_groups"]) + len(before["node_groups"])
+    assert store.load(project.id).revision == project.revision + 1
+
+
+def test_prepare_production_is_revision_guarded(workspace):
+    client, store, project, url = workspace
+    store.change(project.id, project.revision, {"name": "Changed"})
+    response = client.post(url + "/review/prepare-production", json={
+        "expected_revision": project.revision,
+    })
+    assert response.status_code == 409
+
+
+def test_unavailable_fit_dimension_does_not_block_production_review(workspace):
+    client, store, project, url = workspace
+    modules = project.model_dump(mode="json")["modules"]
+    modules[0]["affected_part_ids"].remove("back")
+    current = store.change(project.id, project.revision, {"modules": modules})
+    response = client.post(url + "/review/prepare-production", json={
+        "expected_revision": current.revision,
+    })
+    assert response.status_code == 200, response.text
+    review = response.json()
+    back_angle = choose(review, "dimension", "seat_back_angle_deg")
+    assert back_angle["review_status"] == "unavailable"
+    assert back_angle["fingerprint"] is None
+    assert "seat_back_angle_deg" in review["unavailable_dimensions"]
+    assert all(item["confirmed"] for item in review["dimensions"] if item["fingerprint"])
+
+
+def test_explicit_package_action_accepts_current_review_in_one_revision(workspace):
+    client, store, project, url = workspace
+    response = client.post(url + "/review/accept-current", json={
+        "expected_revision": project.revision,
+    })
+    assert response.status_code == 200, response.text
+    review = response.json()
+    assert review["complete"] is True
+    assert review["remaining"] == 0
+    assert review["revision"] == project.revision + 1
+    current = store.load(project.id)
+    assert all(joint.confirmed for joint in current.joints)
+    assert current.scale.confirmed is True
+
+
+def test_explicit_package_action_can_export_the_accepted_revision(workspace, monkeypatch):
+    client, _, project, url = workspace
+    accepted = client.post(url + "/review/accept-current", json={
+        "expected_revision": project.revision,
+    })
+    assert accepted.status_code == 200, accepted.text
+
+    async def pdf(document):
+        assert document
+        return b"%PDF-1.4\nexplicit-package-fixture"
+
+    monkeypatch.setattr(exports, "render_pdf", pdf)
+    exported = client.post(url + "/exports", json={
+        "expected_revision": accepted.json()["revision"],
+    })
+    assert exported.status_code == 200, exported.text
+    assert exported.json()["revision"] == accepted.json()["revision"]
+
+
+def test_editor_checks_expose_only_three_stable_experience_categories(workspace):
+    client, _, project, url = workspace
+    response = client.get(url + "/checks")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert [item["key"] for item in result["experience_checks"]] == ["collision", "load", "comfort"]
+    assert {item["status"] for item in result["experience_checks"]} <= {"pass", "fail", "pending"}
+    assert result["checks"]  # Raw manufacturing checks remain available to exports.
+
+
 def test_geometry_edit_invalidates_affected_dimension_without_resetting_width(workspace):
     client, store, project, url = workspace
     review = start(client, url)

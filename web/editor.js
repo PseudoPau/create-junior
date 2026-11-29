@@ -1,4 +1,6 @@
-import { WorkshopViewport } from './viewport.js';
+import { WorkshopViewport } from './viewport.js?v=20261129-ui20';
+import { aiModeHref, readWorkspaceState, rememberEditorWorkspace } from './workspace-state.js?v=1';
+import { createSettingsPanel } from './settings-panel.js?v=1';
 
 const API = '/api/workbench';
 const $ = id => document.getElementById(id);
@@ -32,15 +34,23 @@ let proposal = null;
 let conflict = null;
 let previewParts = null;
 let previewJoints = null;
+let previewMaterials = null;
 let leftTab = 'objects';
-let warehouseData = null;
 let warehouseItems = [];
 let warehouseCategory = 'sheet';
+let warehouseAdding = false;
 let reviewData = null;
+let packageData = null;
+let inspectionData = null;
 let docsData = null;
+let productionData = null;
+let currentExport = false;
 let cutData = null;
 let undoStack = [];
 let redoStack = [];
+let jointViewMode = 'whole';
+let responsiveObserver = null;
+let partPreviewTicket = 0;
 
 async function api(path, options = {}) {
   const response = await fetch(API + path, options);
@@ -64,6 +74,7 @@ function showEmpty(message) {
   $('right-sub').textContent = '未选择';
   $('right-body').replaceChildren(el('p', { class: 'error' }, message || '打开一个项目，或从样例开始。'));
   $('right-foot').hidden = true;
+  $('package-button').disabled = true;
 }
 function hideEmpty() { $('empty').hidden = true; }
 
@@ -89,36 +100,97 @@ function semanticDims(part, group) {
   };
 }
 
+function currentInspection() {
+  return inspectionData?.revision === project?.revision ? inspectionData : null;
+}
+
+function inspectionPart(partId) {
+  return currentInspection()?.parts?.find(part => part.id === partId) || null;
+}
+
+function inspectionFeatures(partId) {
+  return (currentInspection()?.features || []).filter(feature => feature.part_id === partId);
+}
+
+function inspectionJoint(jointId) {
+  return currentInspection()?.joints?.find(joint => joint.id === jointId) || null;
+}
+
 function jointKindLabel(kind) {
   return ({ screw: '螺钉 / 螺栓', dowel: '木销', half_lap: '半搭接', mortise_tenon: '榫卯', cam_lock: '偏心件 cam lock' })[kind] || kind || '未指定';
+}
+
+function viewportHardware() { return packageData?.hardware_instances || []; }
+
+function syncViewportOcclusion() {
+  if (!viewport) return;
+  viewport.setBottomOcclusion(0);
+}
+
+async function refreshDerived() {
+  const [review, pkg, inspection, exports] = await Promise.allSettled([
+    api('/projects/' + encodeURIComponent(project.id) + '/review'),
+    api('/projects/' + encodeURIComponent(project.id) + '/package'),
+    api('/projects/' + encodeURIComponent(project.id) + '/inspection'),
+    api('/projects/' + encodeURIComponent(project.id) + '/exports'),
+  ]);
+  reviewData = review.status === 'fulfilled' ? review.value : null;
+  packageData = pkg.status === 'fulfilled' ? pkg.value : null;
+  inspectionData = inspection.status === 'fulfilled' && inspection.value?.revision === project.revision ? inspection.value : null;
+  currentExport = exports.status === 'fulfilled' && (exports.value.exports || []).some(item => item.current);
+  window.__editorInspection = inspectionData;
 }
 
 function initViewport() {
   viewport = new WorkshopViewport($('viewport'), {
     onSelect: (id, event) => {
-      if (!id) { selectedId = null; selectedIds = new Set(); selectedKind = null; return render(); }
+      if (!id) { viewport?.clearInspection(); selectedId = null; selectedIds = new Set(); selectedKind = null; return render(); }
       pickPart(id, event);
     },
-    onMeasure: value => renderMeasure(value),
     onTransform: part => previewDragTransform(part),
     onError: message => showRightError(message),
   });
   window.__editorViewport = viewport;
-  viewport.load(project.parts, { fit: true, hardware: [], joints: project.joints });
+  viewport.load(project.parts, { fit: true, hardware: viewportHardware(), joints: project.joints, materials: project.materials });
+  viewport.setHardwareVisible(false);
   viewport.setTool('select');
+  responsiveObserver = new ResizeObserver(syncViewportOcclusion);
+  responsiveObserver.observe(document.querySelector('.right'));
+  syncViewportOcclusion();
 }
 
 async function openProject(id) {
   project = await api('/projects/' + encodeURIComponent(id));
-  try { reviewData = await api('/projects/' + encodeURIComponent(id) + '/review'); } catch { reviewData = null; }
-  selectedId = null; selectedIds = new Set(); selectedKind = null; previewJoints = null; warehouseCategory = 'sheet'; leftTab = 'objects'; warehouseData = null; checkData = null; dirty = false; undoStack = []; redoStack = [];
+  const projects = await api('/projects');
+  $('project-picker').replaceChildren(el('option', { value: '' }, '新的设计'), ...projects.map(item => el('option', { value: item.id }, item.name)));
+  $('project-picker').value = project.id;
+  await refreshDerived();
+  const saved = readWorkspaceState(project.id).editor;
+  const validParts = new Set(project.parts.map(part => part.id));
+  const validJoints = new Set(project.joints.map(joint => joint.id));
+  selectedIds = new Set((saved.selectedIds || []).filter(partId => validParts.has(partId)));
+  selectedId = saved.selectedKind === 'joint' && validJoints.has(saved.selectedId) ? saved.selectedId : validParts.has(saved.selectedId) ? saved.selectedId : ([...selectedIds][0] || null);
+  selectedKind = saved.selectedKind === 'joint' && validJoints.has(selectedId) ? 'joint' : selectedIds.size > 1 ? 'parts' : selectedId ? 'part' : null;
+  previewJoints = null; warehouseCategory = 'sheet'; leftTab = saved.leftTab === 'warehouse' ? 'warehouse' : 'objects'; checkData = null; dirty = false; undoStack = []; redoStack = []; jointViewMode = saved.jointViewMode || 'whole'; tool = saved.tool || 'select';
   if (!project.parts.length) {
     showEmpty('这个项目还没有可编辑模型。先回主线形成第一版，或者打开样例。');
     return;
   }
   hideEmpty();
   if (!viewport) initViewport();
-  else viewport.load(project.parts, { fit: true, hardware: [], joints: project.joints });
+  else {
+    viewport.load(project.parts, { fit: true, hardware: viewportHardware(), joints: project.joints, materials: project.materials });
+    viewport.setHardwareVisible(false);
+  }
+  if (selectedKind === 'parts') viewport?.highlightParts([...selectedIds]);
+  else if (selectedKind === 'part' && selectedId) viewport?.setSelection(selectedId);
+  else if (selectedKind === 'joint' && selectedId) {
+    const group = jointGroupFor(selectedId);
+    if (group) setJointView(group, jointViewMode);
+  }
+  if (leftTab === 'warehouse') {
+    try { warehouseItems = (await api('/warehouse')).items || []; } catch {}
+  }
   history.replaceState({}, '', '/editor?project=' + encodeURIComponent(project.id));
   render();
 }
@@ -141,109 +213,117 @@ async function openSample() {
 
 function render() {
   if (!project) return;
-  $('project-name').textContent = project.name;
-  $('project-meta').textContent = 'v' + project.revision + ' · 本机项目';
-  $('save-status').textContent = dirty ? '有未采用修改' : '已保存';
+  $('project-picker').value = project.id;
+  $('save-status').textContent = dirty ? '有未采用修改 · v' + project.revision : '已保存本机 · v' + project.revision;
   $('left-revision').textContent = project.revision;
-  $('main-link').href = '/#step=R4&project=' + encodeURIComponent(project.id);
+  const aiTargets = selectedIds.size ? [...selectedIds] : selectedId ? [selectedId] : [];
+  const aiParams = new URLSearchParams({ step: 'R5', project: project.id, source: 'editor' });
+  if (aiTargets.length) aiParams.set('target', aiTargets.join(','));
+  $('main-link').href = '/#' + aiParams;
+  $('main-link').title = aiTargets.length ? '让 AI 调整所选' : '让 AI 调整设计';
+  $('main-link').setAttribute('aria-label', $('main-link').title);
+  $('mode-ai').href = aiModeHref(project.id);
+  $('package-button').disabled = !project.parts.length;
+  $('package-button').textContent = currentExport ? '查看加工包' : '生成加工包';
   renderTree();
   renderRight();
   updateTools();
   $('undo-button').disabled = !undoStack.length;
   $('redo-button').disabled = !redoStack.length;
+  rememberEditorWorkspace(project.id, { leftTab, selectedId, selectedIds: [...selectedIds], selectedKind, tool, jointViewMode });
 }
 
 async function showWarehouse() {
   if (!project) return;
-  leftTab = 'warehouse'; selectedKind = null; selectedId = null; selectedIds = new Set(); docsData = null; cutData = null; checkData = null;
+  leftTab = 'warehouse'; docsData = null; cutData = null; checkData = null;
+  viewport?.clearInspection(); viewport?.setHardwareVisible(false);
+  if (selectedKind === 'parts') viewport?.highlightParts([...selectedIds]);
+  else if (selectedKind === 'part' && selectedId) viewport?.setSelection(selectedId);
   render();
   try {
-    const [pkg, wh] = await Promise.all([
-      api('/projects/' + encodeURIComponent(project.id) + '/package'),
-      api('/warehouse'),
-    ]);
-    warehouseData = pkg; warehouseItems = wh.items || [];
-  } catch { warehouseData = null; }
+    const wh = await api('/warehouse');
+    warehouseItems = wh.items || [];
+  } catch (error) { showRightError(error.message); }
   if (leftTab === 'warehouse') render();
 }
 
-function hardwareTotals() {
-  const totals = new Map();
-  for (const joint of project.joints || []) {
-    for (const item of joint.hardware || []) {
-      const key = item.name + '|' + item.spec;
-      totals.set(key, (totals.get(key) || 0) + Number(item.quantity || 0));
-    }
-  }
-  return [...totals.entries()].map(([key, quantity]) => { const [name, spec] = key.split('|'); return { name, spec, quantity }; });
-}
-
 const WAREHOUSE_CATEGORIES = [
-  { key: 'sheet', label: '板材', hint: '整板、余料', className: 'sheet' },
-  { key: 'profile', label: '型材', hint: '木条、金属型材', className: 'profile' },
-  { key: 'hardware', label: '五金件', hint: '螺丝、连接件', className: 'hardware' },
+  { key: 'sheet', label: '板材', hint: '家里已有的整板', className: 'sheet' },
+  { key: 'hardware', label: '五金', hint: '家里已有的连接件', className: 'hardware' },
+  { key: 'offcut', label: '余料', hint: '值得保留的可用余料', className: 'offcut' },
+];
+const MATERIAL_PRESETS = [
+  { name: '桦木海洋板', kind: 'sheet', material_kind: 'panel', grain_axis: 'x', color: '#c9b58d', stock_dimensions_mm: [2440, 1220, 18], dims: '2440 × 1220 × 18 mm', spec: '多层板' },
+  { name: '白蜡木实木板', kind: 'sheet', material_kind: 'solid_wood', grain_axis: 'x', color: '#c4aa78', stock_dimensions_mm: [2000, 600, 24], dims: '2000 × 600 × 24 mm', spec: '直纹实木' },
+  { name: '榉木实木板', kind: 'sheet', material_kind: 'solid_wood', grain_axis: 'x', color: '#b98f67', stock_dimensions_mm: [2000, 600, 24], dims: '2000 × 600 × 24 mm', spec: '细纹实木' },
 ];
 function warehouseIconButton(kind, title, handler) {
   return el('button', { type: 'button', class: 'mini ' + kind, title, 'aria-label': title, onclick: handler }, kind === 'add' ? '+' : '−');
+}
+function warehouseTrashIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [key, value] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'aria-hidden': 'true' })) svg.setAttribute(key, value);
+  const path = document.createElementNS(ns, 'path');
+  for (const [key, value] of Object.entries({ d: 'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) path.setAttribute(key, value);
+  svg.append(path);
+  return svg;
 }
 function warehouseQty(quantity) { return el('span', { class: 'qty-badge' }, '×' + quantity); }
 function warehouseCategoryItems() { return warehouseItems.filter(item => (item.kind || 'sheet') === warehouseCategory); }
 function warehouseItemCard(item) {
   const category = WAREHOUSE_CATEGORIES.find(entry => entry.key === (item.kind || 'sheet')) || WAREHOUSE_CATEGORIES[0];
-  return el('div', { class: 'wh-card' },
-    el('div', { class: 'wh-visual ' + category.className }),
-    el('div', { class: 'wh-copy' }, el('b', {}, item.name), el('small', {}, [item.dims, item.spec].filter(Boolean).join(' · ') || category.hint)),
-    warehouseQty(item.quantity),
-    el('div', { class: 'qty-actions' },
-      warehouseIconButton('remove', '出库 1 件（到 0 时删除）', () => updateWarehouseQuantity(item.id, -1)),
-      warehouseIconButton('add', '入库 1 件', () => updateWarehouseQuantity(item.id, 1))));
-}
-function warehouseSuggestionCard(name, detail, category, quantity = 1, note = '来自当前项目') {
-  return el('div', { class: 'wh-suggestion' },
-    el('div', { class: 'wh-visual ' + category }),
-    el('div', { class: 'wh-copy' }, el('b', {}, name), el('small', {}, detail)),
-    warehouseIconButton('add', '入库到' + (WAREHOUSE_CATEGORIES.find(entry => entry.key === category)?.label || '仓库'), () => addWarehouse({ name, kind: category, spec: category === 'hardware' ? detail : '', dims: category === 'hardware' ? '' : detail, quantity, note })));
+  const detail = [item.dims, item.spec].filter(Boolean).join(' · ') || category.hint;
+  const note = String(item.note || '').startsWith('来自本项目') ? '历史入库记录；请按家中实际库存核对数量。' : item.note || '用户手动记录的本地库存。';
+  return el('details', { class: 'wh-card' },
+    el('summary', {}, el('div', { class: 'wh-visual ' + category.className }),
+      el('div', { class: 'wh-copy' }, el('b', {}, item.name), el('small', {}, detail)), warehouseQty(item.quantity)),
+    el('div', { class: 'wh-detail' },
+      el('p', {}, note),
+      ...(item.material_kind ? [el('button', { type: 'button', class: 'apply-material', disabled: !activeEditorIds().length, onclick: () => previewWarehouseMaterial(item) }, activeEditorIds().length ? '应用到选中板件' : '先选择板件')] : []),
+      el('div', { class: 'qty-actions' },
+        warehouseIconButton('remove', '出库 1 件（到 0 时删除）', () => updateWarehouseQuantity(item.id, -1)),
+        warehouseIconButton('add', '入库 1 件', () => updateWarehouseQuantity(item.id, 1)),
+        el('button', { type: 'button', class: 'wh-delete', title: '删除这条库存', 'aria-label': '删除库存：' + item.name, onclick: () => {
+          if (window.confirm('删除“' + item.name + '”这条库存记录（' + item.quantity + ' 件）？')) deleteWarehouse(item.id);
+        } }, warehouseTrashIcon()))));
 }
 function addWarehouseFromForm() {
   const name = document.querySelector('[data-wh-name]')?.value.trim();
   const detail = document.querySelector('[data-wh-detail]')?.value.trim();
   const quantity = Number(document.querySelector('[data-wh-qty]')?.value || 1);
-  if (!name) { showRightError('先填名称。'); return; }
+  const error = document.querySelector('[data-wh-error]');
+  if (!name) { error.textContent = '请填写名称。'; document.querySelector('[data-wh-name]')?.focus(); return; }
+  if (!Number.isInteger(quantity) || quantity < 1) { error.textContent = '数量请输入大于 0 的整数。'; document.querySelector('[data-wh-qty]')?.focus(); return; }
   addWarehouse({ name, kind: warehouseCategory, dims: warehouseCategory === 'hardware' ? '' : detail, spec: warehouseCategory === 'hardware' ? detail : '', quantity, note: '手动入库' });
 }
 function renderWarehouse() {
   const tree = $('tree');
   tree.replaceChildren();
-  $('left-count').textContent = '仓库';
-  const plans = warehouseData?.material_plan?.materials || [];
+  $('left-count').textContent = '仓库 · ' + warehouseItems.length + ' 项';
+  tree.append(el('p', { class: 'wh-intro' }, '这里只记录你家里实际还有的材料和五金。项目用料与采购清单不会自动进入仓库。'));
   const counts = Object.fromEntries(WAREHOUSE_CATEGORIES.map(category => [category.key, warehouseItems.filter(item => (item.kind || 'sheet') === category.key).length]));
-  tree.append(el('div', { class: 'wh-tabs' }, ...WAREHOUSE_CATEGORIES.map(category => el('button', { type: 'button', class: warehouseCategory === category.key ? 'on' : '', 'aria-pressed': warehouseCategory === category.key, onclick: () => { warehouseCategory = category.key; render(); } }, category.label + (counts[category.key] ? ' · ' + counts[category.key] : '')))));
+  tree.append(el('div', { class: 'wh-tabs' }, ...WAREHOUSE_CATEGORIES.map(category => el('button', { type: 'button', class: warehouseCategory === category.key ? 'on' : '', 'aria-pressed': warehouseCategory === category.key, onclick: () => { warehouseCategory = category.key; warehouseAdding = false; render(); } }, category.label + (counts[category.key] ? ' · ' + counts[category.key] : '')))));
   const category = WAREHOUSE_CATEGORIES.find(entry => entry.key === warehouseCategory) || WAREHOUSE_CATEGORIES[0];
-  tree.append(el('div', { class: 'wh-heading' }, el('b', {}, category.label), el('small', {}, category.hint)));
+  tree.append(el('div', { class: 'wh-heading wh-category-heading' },
+    el('div', { class: 'wh-heading-copy' }, el('b', {}, category.label), el('small', {}, category.hint)),
+    el('button', { type: 'button', class: 'wh-add-toggle', 'aria-label': category.label + '入库', 'aria-expanded': warehouseAdding, title: category.label + '入库', onclick: () => {
+      warehouseAdding = !warehouseAdding; render();
+      if (warehouseAdding) document.querySelector('[data-wh-name]')?.focus();
+    } }, el('span', { 'aria-hidden': 'true' }, '+'), el('span', {}, '入库'))));
+  if (warehouseAdding) tree.append(el('div', { class: 'wh-add' },
+    el('input', { placeholder: category.key === 'hardware' ? '名称，如 M6 螺栓' : category.key === 'offcut' ? '名称，如 桦木板余料' : '名称，如 桦木海洋板', 'aria-label': '库存名称', 'data-wh-name': '' }),
+    el('input', { placeholder: category.key === 'hardware' ? '规格，如 M6 × 60' : '尺寸，如 320 × 180 mm', 'aria-label': category.key === 'hardware' ? '规格' : '尺寸', 'data-wh-detail': '' }),
+    el('input', { type: 'number', min: '1', step: '1', value: '1', placeholder: '数量', 'aria-label': '数量', 'data-wh-qty': '' }),
+    el('button', { type: 'button', class: 'primary', onclick: addWarehouseFromForm }, '保存入库'),
+    el('p', { class: 'wh-form-error', 'data-wh-error': '', role: 'alert' })));
   const items = warehouseCategoryItems();
   if (items.length) tree.append(el('div', { class: 'wh-list' }, ...items.map(warehouseItemCard)));
   else tree.append(el('div', { class: 'warehouse-empty' }, '这个类别还没有入库记录。'));
-  tree.append(el('div', { class: 'wh-add' },
-    el('input', { placeholder: category.key === 'hardware' ? '名称，如 M6 螺栓' : '名称，如 榉木余料', 'data-wh-name': '' }),
-    el('input', { placeholder: category.key === 'hardware' ? '规格，如 M6 × 60' : '尺寸，如 320 × 180 mm', 'data-wh-detail': '' }),
-    el('input', { type: 'number', min: '1', value: '1', placeholder: '数量', 'aria-label': '数量', 'data-wh-qty': '' }),
-    el('button', { type: 'button', class: 'primary', onclick: addWarehouseFromForm }, '+ 入库')));
-  tree.append(el('div', { class: 'wh-heading' }, el('b', {}, '本项目可用'), el('small', {}, '点 + 入库')));
-  if (warehouseCategory === 'hardware') {
-    const hardware = warehouseData?.hardware?.length ? warehouseData.hardware : hardwareTotals();
-    if (hardware.length) tree.append(el('div', { class: 'wh-list' }, ...hardware.map(item => warehouseSuggestionCard(item.name, item.spec + ' · ' + item.quantity + ' 件', 'hardware', item.quantity, '来自本项目五金清单'))));
-    else tree.append(el('div', { class: 'warehouse-empty' }, '当前项目没有五金。'));
-  } else if (warehouseCategory === 'sheet') {
-    if (plans.length) tree.append(el('div', { class: 'wh-list' }, ...plans.map(line => {
-      const stock = (line.stock_dimensions_mm || []).map(value => Math.round(value)).join(' × ');
-      return warehouseSuggestionCard(line.name, stock + ' mm · ' + (line.sheet_count ?? '—') + ' 张', 'sheet', 1, '来自本项目板材');
-    })));
-    const offcuts = planOffcuts(plans);
-    if (offcuts.length) tree.append(el('div', { class: 'wh-list' }, ...offcuts.map(item => warehouseSuggestionCard(item.name + ' ' + item.dims, item.dims + ' mm · 第 ' + item.sheet + ' 张板', 'sheet'))));
-    if (!plans.length && !offcuts.length) tree.append(el('div', { class: 'warehouse-empty' }, '生成加工包后，这里列出可用余料。'));
-  } else {
-    tree.append(el('div', { class: 'warehouse-empty' }, '当前项目没有生成型材清单。'));
-  }
+  if (warehouseCategory === 'sheet') tree.append(el('div', { class: 'wh-presets' },
+    el('div', { class: 'wh-heading' }, el('b', {}, '常用材质'), el('small', {}, '快捷加入；不代表你已有库存')),
+    ...MATERIAL_PRESETS.map(item => el('button', { type: 'button', class: 'wh-preset', onclick: () => addWarehouse({ ...item, quantity: 1, note: '由常用材质加入；请按实际库存核对。' }) },
+      el('i', { style: 'background:' + item.color }), el('span', {}, el('b', {}, item.name), el('small', {}, item.dims)), el('strong', {}, '+ 加入')))));
 }
 
 async function addWarehouse(item) {
@@ -251,9 +331,12 @@ async function addWarehouse(item) {
     await api('/warehouse', payload('POST', item));
     const wh = await api('/warehouse');
     warehouseItems = wh.items || [];
+    warehouseAdding = false;
     render();
   } catch (error) {
-    showRightError(error.message);
+    const formError = document.querySelector('[data-wh-error]');
+    if (warehouseAdding && formError) formError.textContent = error.message;
+    else showRightError(error.message);
   }
 }
 
@@ -281,21 +364,24 @@ async function deleteWarehouse(id) {
   }
 }
 
-function planOffcuts(lines) {
-  const result = [];
-  for (const line of lines) {
-    const [length, width] = line.stock_dimensions_mm || [];
-    for (const sheet of line.sheets || []) {
-      let right = 0; let bottom = 0;
-      for (const shelf of sheet.shelves || []) {
-        for (const item of shelf.items || []) right = Math.max(right, item.x + item.width);
-        bottom = Math.max(bottom, shelf.y + shelf.height);
-      }
-      if (length && right < length - 10) result.push({ name: '右侧余料', dims: Math.round(length - right) + ' × ' + Math.round(width), sheet: sheet.number, area: (length - right) * width });
-      if (width && bottom < width - 10) result.push({ name: '底部余料', dims: Math.round(length) + ' × ' + Math.round(width - bottom), sheet: sheet.number, area: length * (width - bottom) });
-    }
-  }
-  return result.sort((a, b) => b.area - a.area).slice(0, 5);
+function previewWarehouseMaterial(item) {
+  const ids = activeEditorIds();
+  if (!ids.length) { showRightError('先选择要更换材质的板件。'); return; }
+  const materialId = 'warehouse_' + String(item.id).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  const next = structuredClone(project);
+  next.materials[materialId] = {
+    name: item.name, kind: item.material_kind, grain_axis: item.grain_axis || 'unknown',
+    properties: { color: item.color || '#bda77f' }, stock_dimensions_mm: item.stock_dimensions_mm || null,
+    price_per_stock: null, currency: 'CNY', price_note: '来自用户仓库；库存数量未自动扣减。',
+  };
+  let count = 0;
+  for (const part of next.parts) if (ids.includes(part.id)) { part.material_id = materialId; count += 1; }
+  previewParts = next.parts; previewMaterials = next.materials;
+  proposal = { kind: 'warehouse-material', summary: count + ' 件板件预览为 ' + item.name + '；采用后写入项目，仓库数量保持不变。' };
+  conflict = null;
+  viewport?.load(previewParts, { fit: false, hardware: [], joints: project.joints, materials: previewMaterials });
+  if (ids.length === 1) viewport?.setSelection(ids[0]); else viewport?.highlightParts(ids);
+  render();
 }
 
 function renderTree() {
@@ -304,24 +390,35 @@ function renderTree() {
   if (leftTab === 'warehouse') { renderWarehouse(); return; }
   const tree = $('tree');
   tree.replaceChildren();
-  const partGroup = el('div', { class: 'group-title' }, '零件 · ' + project.parts.length + ' 件');
+  const boardGroups = reviewData?.board_groups?.length ? reviewData.board_groups : project.parts.map(part => ({ id: part.id, name: part.name, part_ids: [part.id], quantity: 1 }));
+  const nodeGroups = reviewData?.node_groups?.length ? reviewData.node_groups : project.joints.map(joint => ({ id: joint.id, name: joint.name || joint.id, joint_ids: [joint.id], part_ids: joint.part_ids || [], quantity: 1, kind: joint.kind }));
+  const partGroup = el('div', { class: 'group-title' }, el('span', {}, '板件'), el('span', {}, project.parts.length + ' 件'));
   tree.append(partGroup);
   const parts = el('div', { class: 'tree' });
-  for (const part of project.parts) {
-    const dims = partDims(part);
+  for (const group of boardGroups) {
+    const part = project.parts.find(item => group.part_ids?.includes(item.id));
+    if (!part) continue;
+    const semantic = semanticDims(part, group);
+    const active = group.part_ids.length === selectedIds.size && group.part_ids.every(id => selectedIds.has(id));
     parts.append(el('button', {
-      type: 'button', class: 'row' + (selectedIds.has(part.id) ? ' on' : ''),
-      onclick: event => selectPart(part.id, event),
-    }, part.name, el('small', {}, fmt(dims.size[dims.length]) + '×' + fmt(dims.size[dims.width]) + '×' + fmt(dims.size[dims.thickness]))));
+      type: 'button', class: 'row object-row' + (active ? ' on' : ''),
+      onclick: event => selectPartGroup(group, event),
+    }, el('span', { class: 'object-mark' }),
+      el('span', { class: 'object-copy' }, el('b', {}, group.name || part.name), el('small', {}, [semantic.length, semantic.width, semantic.thickness].map(fmt).join(' × ') + ' mm')),
+      el('span', { class: 'object-count' }, (group.quantity || group.part_ids.length) + ' 件')));
   }
   tree.append(parts);
-  tree.append(el('div', { class: 'group-title' }, '连接 · ' + project.joints.length + ' 处'));
+  tree.append(el('div', { class: 'group-title' }, el('span', {}, '连接'), el('span', {}, project.joints.length + ' 处')));
   const joints = el('div', { class: 'tree' });
-  for (const joint of project.joints) {
+  for (const group of nodeGroups) {
+    const joint = project.joints.find(item => group.joint_ids?.includes(item.id));
+    if (!joint) continue;
     joints.append(el('button', {
-      type: 'button', class: 'row' + (selectedKind === 'joint' && selectedId === joint.id ? ' on' : ''),
-      onclick: () => selectJoint(joint.id),
-    }, joint.name || joint.id, el('small', {}, jointKindLabel(joint.kind))));
+      type: 'button', class: 'row object-row' + (selectedKind === 'joint' && group.joint_ids.includes(selectedId) ? ' on' : ''),
+      onclick: () => selectJointGroup(group),
+    }, el('span', { class: 'object-mark joint' }),
+      el('span', { class: 'object-copy' }, el('b', {}, group.name || joint.name || joint.id), el('small', {}, jointKindLabel(group.kind || joint.kind))),
+      el('span', { class: 'object-count' }, (group.quantity || group.joint_ids.length) + ' 处')));
   }
   tree.append(joints);
   const modules = project.modules || [];
@@ -337,13 +434,16 @@ function renderTree() {
 }
 
 function clearPreview() {
+  partPreviewTicket += 1;
   if (!proposal && !previewParts) return;
   proposal = null; conflict = null; previewParts = null;
-  if (project && viewport) viewport.load(project.parts, { fit: false, hardware: [], joints: project.joints });
+  if (project && viewport) viewport.load(project.parts, { fit: false, hardware: viewportHardware(), joints: project.joints });
 }
 
 function pickPart(id, event = null) {
   clearPreview();
+  viewport?.clearInspection();
+  viewport?.setHardwareVisible(false);
   leftTab = 'objects';
   if (event?.shiftKey || event?.metaKey || event?.ctrlKey) {
     if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
@@ -355,17 +455,49 @@ function pickPart(id, event = null) {
   checkData = null; docsData = null; cutData = null;
   viewport?.setSelection(selectedId);
   if (selectedKind === 'parts') viewport?.highlightParts([...selectedIds]);
-  else if (selectedId) viewport?.focus(selectedId);
   render();
 }
 
 function selectPart(id, event = null) { pickPart(id, event); }
+function selectPartGroup(group, event = null) {
+  const ids = (group.part_ids || []).filter(id => project.parts.some(part => part.id === id));
+  if (!ids.length) return;
+  if ((event?.shiftKey || event?.metaKey || event?.ctrlKey) && ids.length === 1) return pickPart(ids[0], event);
+  clearPreview(); viewport?.clearInspection(); viewport?.setHardwareVisible(false); leftTab = 'objects'; selectedIds = new Set(ids); selectedId = ids[0]; selectedKind = ids.length > 1 ? 'parts' : 'part';
+  checkData = null; docsData = null; cutData = null;
+  if (ids.length > 1) { viewport?.setSelection(null); viewport?.highlightParts(ids); }
+  else viewport?.setSelection(ids[0]);
+  render();
+}
+function jointGroupFor(jointId) {
+  return (reviewData?.node_groups || []).find(group => group.joint_ids?.includes(jointId)) || null;
+}
+function setJointView(group, mode = 'whole') {
+  jointViewMode = mode;
+  viewport?.setHardwareVisible(true);
+  viewport?.setJointGroup(group, {
+    mode,
+    label: group.name || '连接',
+    joints: project.joints,
+    defined: true,
+    onModeChange: next => { setJointView(group, next); renderRight(); },
+  });
+  renderRight();
+}
+function selectJointGroup(group) {
+  const jointId = group.joint_ids?.find(id => project.joints.some(joint => joint.id === id));
+  if (!jointId) return;
+  selectedKind = 'joint'; selectedId = jointId; selectedIds = new Set(group.part_ids || []); leftTab = 'objects'; checkData = null; docsData = null; cutData = null;
+  setJointView(group, 'whole');
+  render();
+}
 function selectJoint(id) {
   const joint = project.joints.find(item => item.id === id);
   if (!joint) return;
+  const group = jointGroupFor(id);
+  if (group) return selectJointGroup(group);
   selectedKind = 'joint'; selectedId = id; selectedIds = new Set([...joint.part_ids]); leftTab = 'objects'; checkData = null; docsData = null; cutData = null;
-  viewport?.highlightParts(joint.part_ids);
-  viewport?.focus(joint.part_ids[0]);
+  setJointView({ id: joint.id, name: joint.name || joint.id, joint_ids: [joint.id], part_ids: joint.part_ids || [] }, 'whole');
   render();
 }
 
@@ -376,6 +508,44 @@ function showRightError(message) {
 function field(label, value, attrs = {}) {
   const input = el('input', { value: fmt(value), inputmode: 'decimal', ...attrs });
   return { node: el('label', { class: 'field' }, label, input), input };
+}
+
+function propertyField(label, value, unit = '', attrs = {}) {
+  const input = el('input', { class: 'property-input', value: fmt(value), inputmode: 'decimal', 'aria-label': label, ...attrs });
+  return {
+    input,
+    node: el('label', { class: 'property-row' }, el('span', { class: 'property-label' }, label),
+      el('span', { class: 'property-value' }, input, unit && el('em', {}, unit))),
+  };
+}
+
+function propertyText(label, value, unit = '') {
+  return el('div', { class: 'property-row' }, el('span', { class: 'property-label' }, label),
+    el('span', { class: 'property-value property-static' }, value, unit && el('em', {}, unit)));
+}
+
+function inspectorObject(name, meta, kind = 'part') {
+  return el('div', { class: 'inspector-object' }, el('span', { class: 'inspector-glyph ' + kind }),
+    el('span', { class: 'inspector-object-copy' }, el('strong', {}, name), el('small', {}, meta)));
+}
+
+function inspectorSection(title, ...content) {
+  return el('section', { class: 'inspector-section' }, el('h3', {}, title), ...content);
+}
+
+function jointRelatedGroups(joint) {
+  const groups = [];
+  const seen = new Set();
+  for (const partId of joint.part_ids || []) {
+    const group = groupFor(partId);
+    const key = group?.id || partId;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const partIds = (group?.part_ids || [partId]).filter(id => project.parts.some(part => part.id === id));
+    const representative = project.parts.find(part => part.id === partIds[0]);
+    groups.push({ key, group: group || { part_ids: partIds }, name: group?.name || representative?.name || partId, count: partIds.length });
+  }
+  return groups;
 }
 
 function svgNode(tag, attrs, text = null) {
@@ -428,14 +598,20 @@ function renderRight() {
   const title = $('right-title'), sub = $('right-sub'), body = $('right-body'), foot = $('right-foot');
   if (cutData) return renderCut();
   if (docsData) {
-    title.textContent = '文档'; sub.textContent = project.name;
+    title.textContent = '加工包'; sub.textContent = 'v' + project.revision;
     const records = docsData.exports || [];
+    const checks = productionData?.experience_checks || [];
     const generate = el('div', { class: 'section' },
-      el('h3', {}, records.length ? '生成新版本' : '还没有加工包'),
-      el('p', {}, '生成会把当前版本固定成 PDF、ZIP、清单和预算；检查不过会先报问题。'),
-      el('button', { type: 'button', class: 'primary', onclick: generatePackage }, '生成当前版本加工包'),
-      el('a', { class: 'ghost', href: '/#step=M9&project=' + encodeURIComponent(project.id) }, '回主线核对'));
+      el('h3', {}, records.length ? '生成当前设计的新版本' : '生成当前设计'),
+      el('p', {}, '以视口中的当前版本为准，一次固定板件、连接、PDF、清单和装配资料。'),
+      el('button', { type: 'button', class: 'primary', onclick: generatePackage,
+        disabled: checks.some(check => check.key === 'collision' && check.status === 'fail') },
+        checks.some(check => check.key === 'collision' && check.status === 'fail') ? '先处理碰撞' : '以当前设计生成加工包'));
     body.replaceChildren(
+      ...(checks.length ? [el('div', { class: 'checks' }, ...checks.map(check => el('section', { class: 'experience-check ' + check.status },
+        el('div', { class: 'experience-head' }, el('b', {}, check.label), el('span', {}, ({ pass: '通过', fail: '不通过', pending: '待补充 · 不阻塞' })[check.status] || '待补充')),
+        el('p', {}, check.summary),
+        ...(check.suggestions?.length ? [el('ol', {}, ...check.suggestions.map(item => el('li', {}, item)))] : []))))] : []),
       generate,
       ...(records.length ? [el('div', { class: 'section' }, el('h3', {}, '已生成版本'),
         ...records.map(record => el('div', { class: 'section' },
@@ -449,22 +625,35 @@ function renderRight() {
   if (checkData) {
     title.textContent = '检查'; sub.textContent = 'v' + checkData.revision;
     const list = el('div', { class: 'checks' });
-    const checks = checkData.checks || [];
+    const checks = checkData.experience_checks || [];
     if (!checks.length) list.append(el('p', { class: 'error' }, '没有返回检查结果。'));
     for (const check of checks) {
-      const kind = check.severity === 'blocker' ? 'blocker' : check.severity === 'warning' ? 'warning' : 'note';
-      list.append(el('div', { class: 'check ' + kind }, el('b', {}, check.code), el('span', {}, check.message)));
+      const label = ({ pass: '通过', fail: '不通过', pending: '待补充' })[check.status] || '待补充';
+      const locate = () => {
+        const ids = (check.part_ids || []).filter(id => project.parts.some(part => part.id === id));
+        if (!ids.length) return;
+        selectedIds = new Set(ids); selectedId = ids[0]; selectedKind = ids.length > 1 ? 'parts' : 'part';
+        viewport?.highlightParts(ids); viewport?.focus(ids[0]);
+      };
+      list.append(el('section', { class: 'experience-check ' + check.status },
+        el('div', { class: 'experience-head' }, el('b', {}, check.label), el('span', {}, label)),
+        el('p', {}, check.summary),
+        ...(check.suggestions?.length ? [el('ol', {}, ...check.suggestions.map(item => el('li', {}, item)))] : []),
+        ...(check.part_ids?.length ? [el('button', { type: 'button', class: 'locate-check', onclick: locate }, '在模型中定位')] : []),
+        ...(check.coverage ? [el('details', { class: 'check-coverage' }, el('summary', {}, '检查范围'), el('p', {}, check.coverage))] : [])));
     }
     body.replaceChildren(list, el('button', { type: 'button', class: 'ghost', onclick: runCheck }, '重新检查'));
     foot.hidden = true;
     return;
   }
   if (proposal) {
-    const selected = project.parts.find(part => part.id === selectedId) || project.joints.find(joint => joint.id === selectedId);
+    const previewSelection = proposal.target_id || selectedId;
+    const selected = (previewParts || project.parts).find(part => part.id === previewSelection) || project.joints.find(joint => joint.id === previewSelection);
     title.textContent = '预览修改'; sub.textContent = (selected?.name || '未命名') + ' · 未采用';
     body.replaceChildren(
       el('div', { class: 'section' }, el('h3', {}, '修改预览'),
         el('p', {}, proposal.summary || '修改已显示在模型上。'),
+        ...(proposal.redesign ? [el('p', { class: 'direct-hint' }, '新增、复制或删除板件会把当前项目标记为改款；原始版本仍保留在历史记录中。')] : []),
         el('p', { class: 'error' }, '预览不是保存；采用后才会写入新版本，并重新跑检查。')),
     );
     foot.hidden = false;
@@ -473,33 +662,39 @@ function renderRight() {
     $('cancel-edit').onclick = () => cancelPreview();
     return;
   }
+  if (tool === 'inspect') return renderInspection();
   if (selectedKind === 'parts' && selectedIds.size) {
-    title.textContent = '多选'; sub.textContent = selectedIds.size + ' 件';
+    title.textContent = '属性'; sub.textContent = selectedIds.size + ' 个对象';
     const chosen = project.parts.filter(part => selectedIds.has(part.id));
-    const batchMaterial = el('select', {}, ...Object.entries(project.materials || {}).map(([id, item]) => el('option', { value: id }, item.name)));
+    const materials = new Set(chosen.map(part => part.material_id));
+    const thicknesses = new Set(chosen.map(part => semanticDims(part, groupFor(part.id)).thickness));
+    const commonMaterial = materials.size === 1 ? [...materials][0] : '';
+    const batchMaterial = el('select', { class: 'property-select', 'aria-label': '批量更换材料', onchange: event => previewBatchMaterial(event.target.value) },
+      ...(commonMaterial ? [] : [el('option', { value: '', disabled: true, selected: true }, '多种材料')]),
+      ...Object.entries(project.materials || {}).map(([id, item]) => el('option', { value: id, selected: id === commonMaterial }, item.name)));
     body.replaceChildren(
-      el('div', { class: 'section' }, el('h3', {}, '已选'), ...chosen.map(part => el('p', {}, part.name))),
-      el('div', { class: 'section' }, el('h3', {}, '批量换材料'),
-        el('p', {}, '只改选中零件的材料；尺寸和孔槽不动。'),
-        batchMaterial,
-        el('button', { type: 'button', class: 'ghost', onclick: () => previewBatchMaterial(batchMaterial.value) }, '预览换材料')),
-      el('p', { class: 'error' }, '批量尺寸、复制/粘贴还没做。'),
-      el('button', { type: 'button', class: 'ghost', onclick: () => { selectedIds = new Set(); selectedId = null; selectedKind = null; render(); } }, '清除多选'),
+      inspectorObject('多选', chosen.length + ' 件板件', 'multi'),
+      inspectorSection('共同属性',
+        el('label', { class: 'property-row' }, el('span', { class: 'property-label' }, '材料'), el('span', { class: 'property-value' }, batchMaterial)),
+        propertyText('厚度', thicknesses.size === 1 ? fmt([...thicknesses][0]) : '多种', thicknesses.size === 1 ? 'mm' : '')),
+      inspectorSection('对象',
+        el('div', { class: 'relation-list' }, ...chosen.map(part => el('button', { type: 'button', class: 'relation-row', onclick: () => selectPart(part.id) }, el('span', {}, part.name), el('small', {}, '板件'))))),
     );
     foot.hidden = true; return;
   }
   if (selectedKind === 'part' && selectedId) {
     const part = project.parts.find(item => item.id === selectedId);
     if (!part) { selectedKind = null; return renderRight(); }
-    title.textContent = '属性'; sub.textContent = part.name;
+    title.textContent = '属性'; sub.textContent = '1 个对象';
     const group = groupFor(part.id);
     const dims = semanticDims(part, group);
-    const length = field('长 · mm', dims.length, { 'data-axis': 'length' });
-    const width = field('宽 · mm', dims.width, { 'data-axis': 'width' });
-    const thickness = field('厚 · mm', dims.thickness, { 'data-axis': 'thickness' });
-    const material = el('select', {}, ...Object.entries(project.materials || {}).map(([id, item]) => el('option', { value: id, selected: id === part.material_id }, item.name)));
+    const length = propertyField('长', dims.length, 'mm', { 'data-axis': 'length' });
+    const width = propertyField('宽', dims.width, 'mm', { 'data-axis': 'width' });
+    const thickness = propertyField('厚', dims.thickness, 'mm', { 'data-axis': 'thickness' });
+    const material = el('select', { class: 'property-select', 'aria-label': '材料' }, ...Object.entries(project.materials || {}).map(([id, item]) => el('option', { value: id, selected: id === part.material_id }, item.name)));
     const joints = (project.joints || []).filter(joint => joint.part_ids.includes(part.id));
-    const jointList = el('div', { class: 'checks' }, ...joints.map(joint => el('div', { class: 'check note' }, el('b', {}, joint.name || joint.id), el('span', {}, jointKindLabel(joint.kind)))));
+    const jointList = el('div', { class: 'relation-list' }, ...joints.map(joint => el('button', { type: 'button', class: 'relation-row', onclick: () => selectJoint(joint.id) },
+      el('span', {}, joint.name || joint.id), el('small', {}, jointKindLabel(joint.kind)))));
     if (conflict) {
       title.textContent = '需要决定'; sub.textContent = part.name;
       body.replaceChildren(
@@ -511,76 +706,203 @@ function renderRight() {
       foot.hidden = true;
       return;
     }
-    const dimText = [dims.length, dims.width, dims.thickness].map(fmt).join(' × ');
-    const positionDetails = el('details', { class: 'section' }, el('summary', {}, '位置 / 旋转'),
+    const commitPart = () => previewPart(part.id, { length: length.input, width: width.input, thickness: thickness.input, material });
+    for (const input of [length.input, width.input, thickness.input]) {
+      input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); commitPart(); } else if (event.key === 'Escape') render(); });
+      input.addEventListener('change', commitPart);
+    }
+    material.addEventListener('change', commitPart);
+    const transformFields = [
+      propertyField('X', part.position_mm?.[0], 'mm', { 'data-transform': 'px' }),
+      propertyField('Y', part.position_mm?.[1], 'mm', { 'data-transform': 'py' }),
+      propertyField('Z', part.position_mm?.[2], 'mm', { 'data-transform': 'pz' }),
+      propertyField('RX', part.rotation_deg?.[0], '°', { 'data-transform': 'rx' }),
+      propertyField('RY', part.rotation_deg?.[1], '°', { 'data-transform': 'ry' }),
+      propertyField('RZ', part.rotation_deg?.[2], '°', { 'data-transform': 'rz' }),
+    ];
+    for (const item of transformFields) {
+      item.input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); previewTransform(part.id); } else if (event.key === 'Escape') render(); });
+      item.input.addEventListener('change', () => previewTransform(part.id));
+    }
+    const positionDetails = el('details', { class: 'inspector-disclosure' }, el('summary', {}, '位置 / 旋转'),
       el('div', { class: 'details-body' },
-        el('div', { class: 'row3' },
-          field('X · mm', part.position_mm?.[0], { 'data-transform': 'px' }).node,
-          field('Y · mm', part.position_mm?.[1], { 'data-transform': 'py' }).node,
-          field('Z · mm', part.position_mm?.[2], { 'data-transform': 'pz' }).node),
-        el('div', { class: 'row3' },
-          field('RX · °', part.rotation_deg?.[0], { 'data-transform': 'rx' }).node,
-          field('RY · °', part.rotation_deg?.[1], { 'data-transform': 'ry' }).node,
-          field('RZ · °', part.rotation_deg?.[2], { 'data-transform': 'rz' }).node),
-        el('button', { type: 'button', class: 'ghost', onclick: () => previewTransform(part.id) }, '预览位置/旋转')));
-    const featureDetails = el('details', { class: 'section' }, el('summary', {}, '孔槽 / 加工特征'), el('div', { class: 'details-body' }, holeSection(part)));
-    const jointDetails = el('details', { class: 'section' }, el('summary', {}, '连接 · ' + joints.length), el('div', { class: 'details-body' }, joints.length ? jointList : el('p', { class: 'error' }, '这个零件没有已定义连接。')));
+        ...transformFields.map(item => item.node)));
+    const featureDetails = el('details', { class: 'inspector-disclosure' }, el('summary', {}, '孔槽 / 加工特征'), el('div', { class: 'details-body' }, holeSection(part)));
+    const jointDetails = el('details', { class: 'inspector-disclosure' }, el('summary', {}, '连接 · ' + joints.length), el('div', { class: 'details-body' }, joints.length ? jointList : el('p', { class: 'error' }, '这个零件没有已定义连接。')));
     body.replaceChildren(
-      el('div', { class: 'part-summary' },
-        el('span', { class: 'board-thumb' }),
-        el('div', { class: 'part-summary-copy' }, el('b', {}, part.name), el('small', {}, dimText + ' mm'), el('span', { class: 'chip' }, project.materials?.[part.material_id]?.name || part.material_id))),
-      el('div', { class: 'section' }, el('h3', {}, '尺寸'), el('div', { class: 'row3' }, length.node, width.node, thickness.node)),
-      el('div', { class: 'section' }, el('h3', {}, '材料'), el('div', { class: 'material-row' }, el('span', { class: 'swatch' }), el('div', {}, el('b', {}, project.materials?.[part.material_id]?.name || part.material_id))), el('label', { class: 'field' }, '更换材料', material)),
+      inspectorObject(part.name, '板件 · ' + joints.length + ' 处连接'),
+      inspectorSection('几何', length.node, width.node, thickness.node),
+      inspectorSection('材料', el('label', { class: 'property-row' }, el('span', { class: 'property-label' }, '板材'), el('span', { class: 'property-value' }, material))),
       positionDetails, featureDetails, jointDetails
     );
-    foot.hidden = false;
-    $('apply-edit').textContent = '预览修改';
-    $('apply-edit').onclick = () => previewPart(part.id, { length: length.input, width: width.input, thickness: thickness.input, material });
-    $('cancel-edit').onclick = () => cancelPreview();
+    foot.hidden = true;
     return;
   }
   if (selectedKind === 'joint' && selectedId) {
     const joint = project.joints.find(item => item.id === selectedId);
     if (!joint) return renderRight();
-    title.textContent = '连接'; sub.textContent = joint.name || joint.id;
-    const parts = joint.part_ids.map(id => project.parts.find(part => part.id === id)?.name || id);
+    const group = jointGroupFor(joint.id) || { id: joint.id, name: joint.name || joint.id, joint_ids: [joint.id], part_ids: joint.part_ids || [], quantity: 1 };
+    const groupJoints = (group.joint_ids || [joint.id]).map(id => project.joints.find(item => item.id === id)).filter(Boolean);
+    const quantity = group.quantity || groupJoints.length || 1;
+    title.textContent = '属性'; sub.textContent = '连接 · ' + quantity + ' 处';
+    const related = jointRelatedGroups({ part_ids: group.part_ids?.length ? group.part_ids : joint.part_ids });
     const note = el('textarea', { rows: 4, value: joint.assembly_note || '' });
-    const hardware = (joint.hardware || []).map((item, index) => el('label', { class: 'field' },
-      item.name + ' · ' + item.spec,
-      el('input', { type: 'number', min: '1', step: '1', value: item.quantity, 'data-joint-hw': String(index) })));
+    const hardware = (joint.hardware || []).map((item, index) => propertyField(item.name + (item.spec ? ' · ' + item.spec : ''), item.quantity, '件', { type: 'number', min: '1', step: '1', 'data-joint-hw': String(index) }).node);
+    const modes = el('div', { class: 'joint-view-modes', role: 'group', 'aria-label': '连接视图' },
+      ...[['whole', '整体'], ['local', '局部'], ['exploded', '拆开']].map(([mode, label]) => el('button', {
+        type: 'button', class: jointViewMode === mode ? 'on' : '', 'aria-pressed': jointViewMode === mode,
+        onclick: () => setJointView(group, mode),
+      }, label)));
     body.replaceChildren(
-      el('div', { class: 'section' }, el('h3', {}, '连接方式'), el('p', {}, jointKindLabel(joint.kind))),
-      el('div', { class: 'section' }, el('h3', {}, '零件'), el('p', {}, parts.join(' ↔ '))),
-      el('div', { class: 'section' }, el('h3', {}, '装配说明'), note),
-      el('div', { class: 'section' }, el('h3', {}, '五金数量'), ...hardware,
-        el('p', { class: 'error' }, '孔位和新增五金下一步。')),
+      inspectorObject(group.name || joint.name || joint.id, quantity + ' 处 · ' + jointKindLabel(joint.kind), 'joint'),
+      inspectorSection('视口', modes),
+      inspectorSection('连接', propertyText('方式', jointKindLabel(joint.kind)), propertyText('加工特征', String((joint.feature_ids || []).length), '处')),
+      inspectorSection('关联板件', el('div', { class: 'relation-list' }, ...related.map(item => el('button', { type: 'button', class: 'relation-row', onclick: () => selectPartGroup(item.group) }, el('span', {}, item.name), el('small', {}, item.count > 1 ? item.count + ' 件' : '板件'))))),
+      el('details', { class: 'inspector-disclosure' }, el('summary', {}, '装配与五金'), el('div', { class: 'details-body' },
+        el('label', { class: 'inspector-note' }, el('span', {}, '装配说明'), note),
+        ...hardware,
+        el('button', { type: 'button', class: 'primary inspector-save', onclick: () => saveJointGroup(group.joint_ids || [joint.id], note.value) }, '保存连接'))),
       ...(joint.kind === 'screw' || joint.kind === 'dowel' ? [
-        el('button', { type: 'button', class: 'ghost', onclick: () => pairJoint(joint.id) }, '按现有孔配对'),
-        el('p', { class: 'error' }, '只移动配对孔的 U/V，不改孔径、深度和加工面。'),
+        el('details', { class: 'inspector-disclosure' }, el('summary', {}, '修复工具'), el('div', { class: 'details-body' },
+          el('button', { type: 'button', class: 'ghost', onclick: () => pairJoint(joint.id) }, '按现有孔配对'),
+          el('p', { class: 'direct-hint' }, '只调整配对孔的位置。'))),
       ] : []),
-      el('button', { type: 'button', class: 'primary', onclick: () => saveJoint(joint.id, note.value) }, '保存连接'),
     );
     foot.hidden = true;
     return;
   }
   title.textContent = '项目'; sub.textContent = 'v' + project.revision;
-  const delivery = el('select', {}, ...[
+  const delivery = el('select', { class: 'property-select', 'aria-label': '交付方式', onchange: event => applyDelivery(event.target.value) }, ...[
     ['self', '自己做（有工具）'],
     ['kit', '下料套件（加工店下料/打孔，我装配）'],
     ['shop', '加工店制件，我装配'],
   ].map(([value, label]) => el('option', { value, selected: project.fabrication_mode === value }, label)));
   const materials = Object.values(project.materials || {});
   body.replaceChildren(
-    el('div', { class: 'overview-stats' },
-      el('div', { class: 'stat-card' }, el('strong', {}, project.parts.length), el('span', {}, '板件')),
-      el('div', { class: 'stat-card' }, el('strong', {}, project.joints.length), el('span', {}, '连接')),
-      el('div', { class: 'stat-card' }, el('strong', {}, materials.length), el('span', {}, '材料'))),
-    el('div', { class: 'material-strip' }, ...materials.slice(0, 4).map(item => el('span', { class: 'material-chip' }, el('i', { class: 'swatch' }), item.name))),
-    el('div', { class: 'panel-card' }, el('div', { class: 'panel-card-head' }, el('h3', {}, '交付方式'), el('span', { class: 'chip' }, project.fabrication_mode === 'kit' ? '下料套件' : project.fabrication_mode === 'shop' ? '加工店制件' : '自己做')), delivery,
-      el('button', { type: 'button', class: 'ghost', onclick: () => applyDelivery(delivery.value) }, '应用')),
-    el('div', { class: 'panel-card' }, el('div', { class: 'panel-card-head' }, el('h3', {}, '检查'), el('span', { class: 'chip' }, '按需')), el('button', { type: 'button', class: 'ghost', onclick: runCheck }, '检查整椅'))
+    inspectorObject(project.name, '当前设计版本 v' + project.revision, 'project'),
+    inspectorSection('概览', propertyText('板件', String(project.parts.length), '件'), propertyText('连接', String(project.joints.length), '处'), propertyText('材料', String(materials.length), '种')),
+    inspectorSection('交付', el('label', { class: 'property-row' }, el('span', { class: 'property-label' }, '方式'), el('span', { class: 'property-value' }, delivery))),
+    inspectorSection('核对', el('button', { type: 'button', class: 'inspector-action', onclick: runCheck }, '检查当前设计'))
   );
   foot.hidden = true;
+}
+
+function localAxesText(part) {
+  const [rx, ry, rz] = part.rotation_deg || [0, 0, 0];
+  return Math.abs(rx) + Math.abs(ry) + Math.abs(rz) < 0.001
+    ? '与世界坐标一致'
+    : '局部坐标 · RX ' + fmt(rx) + '° / RY ' + fmt(ry) + '° / RZ ' + fmt(rz) + '°';
+}
+
+function inspectionCaveat(part, features = []) {
+  const unresolved = features.filter(feature => feature.capability !== 'supported').length;
+  const suffix = unresolved ? '另有 ' + unresolved + ' 个孔槽暂不能定位。' : '';
+  if (part.shape === 'outline+plane_cuts') return '毛坯尺寸可确认；异形边与斜切面距离暂不显示。' + suffix;
+  if (part.shape === 'outline') return '毛坯尺寸可确认；异形边距离暂不显示。' + suffix;
+  if (part.shape === 'plane_cuts') return '毛坯尺寸可确认；斜切面距离暂不显示。' + suffix;
+  return suffix || '局部尺寸与六个面基准已建立。';
+}
+
+function renderInspection() {
+  const title = $('right-title'), sub = $('right-sub'), body = $('right-body'), foot = $('right-foot');
+  title.textContent = '检查';
+  foot.hidden = true;
+  const inspection = currentInspection();
+  if (!inspection) {
+    sub.textContent = '数据未就绪';
+    body.replaceChildren(
+      inspectorObject('尺寸检查', '只读', 'project'),
+      el('p', { class: 'direct-hint' }, '检查数据正在更新。当前不会退回到视口包围盒或推测尺寸。')
+    );
+    return;
+  }
+  if (selectedKind === 'parts' && selectedIds.size) {
+    const chosen = inspection.parts.filter(part => selectedIds.has(part.id));
+    const thicknesses = new Set(chosen.map(part => semanticDims(part, groupFor(part.id)).thickness));
+    const materialIds = new Set(chosen.map(part => part.material_id));
+    sub.textContent = chosen.length + ' 个板件';
+    body.replaceChildren(
+      inspectorObject('多对象检查', chosen.length + ' 件板件', 'multi'),
+      inspectorSection('可确认',
+        propertyText('对象数量', String(chosen.length), '件'),
+        propertyText('共同厚度', thicknesses.size === 1 ? fmt([...thicknesses][0]) : '不一致', thicknesses.size === 1 ? 'mm' : ''),
+        propertyText('共同材料', materialIds.size === 1 ? (project.materials?.[[...materialIds][0]]?.name || [...materialIds][0]) : '不一致')),
+      inspectorSection('对象', el('div', { class: 'relation-list' }, ...chosen.map(part => el('button', {
+        type: 'button', class: 'relation-row', onclick: () => selectPart(part.id),
+      }, el('span', {}, part.name), el('small', {}, '查看局部尺寸'))))),
+      el('p', { class: 'direct-hint' }, '只比较当前版本已确认的共同属性；不显示对象间推测距离。')
+    );
+    return;
+  }
+  if (selectedKind === 'part' && selectedId) {
+    const part = inspectionPart(selectedId);
+    if (!part) return;
+    const dims = semanticDims(part, groupFor(part.id));
+    const features = inspectionFeatures(part.id);
+    const holes = features.filter(item => item.kind === 'hole');
+    const slots = features.filter(item => item.kind === 'slot');
+    const joints = (inspection.joints || []).filter(joint => joint.part_ids.includes(part.id));
+    sub.textContent = '板件 · 只读';
+    body.replaceChildren(
+      inspectorObject(part.name, '板件 · v' + inspection.revision),
+      inspectorSection('可靠尺寸',
+        propertyText('长', fmt(dims.length), 'mm'),
+        propertyText('宽', fmt(dims.width), 'mm'),
+        propertyText('厚', fmt(dims.thickness), 'mm')),
+      inspectorSection('局部基准',
+        propertyText('方向', localAxesText(part)),
+        propertyText('位置', (part.position_mm || []).map(fmt).join(' / '), 'mm')),
+      inspectorSection('加工语义',
+        propertyText('孔', String(holes.length), '处'),
+        propertyText('槽', String(slots.length), '处'),
+        propertyText('连接', String(joints.length), '处')),
+      el('p', { class: 'direct-hint' }, inspectionCaveat(part, features)),
+      ...(joints.length ? [inspectorSection('关联连接', el('div', { class: 'relation-list' }, ...joints.map(joint => el('button', {
+        type: 'button', class: 'relation-row', onclick: () => selectJoint(joint.id),
+      }, el('span', {}, joint.name || joint.id), el('small', {}, jointKindLabel(joint.kind))))))] : [])
+    );
+    return;
+  }
+  if (selectedKind === 'joint' && selectedId) {
+    const joint = inspectionJoint(selectedId);
+    if (!joint) return;
+    const group = jointGroupFor(joint.id) || { name: joint.name || joint.id, joint_ids: [joint.id], part_ids: joint.part_ids || [], quantity: 1 };
+    const groupJoints = (group.joint_ids || [joint.id]).map(inspectionJoint).filter(Boolean);
+    const partIds = [...new Set(groupJoints.flatMap(item => item.part_ids || []))];
+    const featureCount = groupJoints.reduce((sum, item) => sum + (item.feature_refs || []).length, 0);
+    const hardwareCount = groupJoints.reduce((sum, item) => sum + Number(item.hardware_summary?.total_quantity || 0), 0);
+    const resolvedHardware = groupJoints.reduce((sum, item) => sum + Number(item.hardware_summary?.resolved_instance_count || 0), 0);
+    const ready = groupJoints.every(item => item.capability === 'supported');
+    const confirmed = groupJoints.length > 0 && groupJoints.every(item => item.confirmed);
+    sub.textContent = '连接 · 只读';
+    body.replaceChildren(
+      inspectorObject(group.name || joint.name || joint.id, jointKindLabel(joint.kind), 'joint'),
+      inspectorSection('可靠关系',
+        propertyText('参与板件', String(partIds.length), '件'),
+        propertyText('加工特征', String(featureCount), '处'),
+        propertyText('五金', String(hardwareCount), '件'),
+        propertyText('状态', confirmed ? '已确认' : '待确认')),
+      inspectorSection('关联板件', el('div', { class: 'relation-list' }, ...partIds.map(partId => {
+        const part = inspectionPart(partId);
+        return el('button', { type: 'button', class: 'relation-row', onclick: () => selectPart(partId) }, el('span', {}, part?.name || partId), el('small', {}, '查看尺寸'));
+      }))),
+      el('p', { class: 'direct-hint' }, !ready
+        ? '部分连接引用尚未建立，不显示推测位置。'
+        : resolvedHardware < hardwareCount
+          ? '五金清单已知；部分实体位置尚未建立。'
+          : '连接、孔槽与五金引用来自当前设计版本。')
+    );
+    return;
+  }
+  sub.textContent = '选择对象';
+  body.replaceChildren(
+    inspectorObject('尺寸检查', '只读 · v' + inspection.revision, 'project'),
+    inspectorSection('怎么使用',
+      propertyText('板件', '查看局部长 / 宽 / 厚'),
+      propertyText('多选', '比较共同属性'),
+      propertyText('连接', '查看板件 / 特征 / 五金关系')),
+    el('p', { class: 'direct-hint' }, '选择一个板件或连接。当前版本不会把任意表面点击当作制造尺寸。')
+  );
 }
 
 async function applyDelivery(mode) {
@@ -588,7 +910,11 @@ async function applyDelivery(mode) {
   try {
     project = await api('/projects/' + encodeURIComponent(project.id), payload('PUT', { expected_revision: project.revision, patch: { fabrication_mode: mode } }));
     undoStack.push({ before, after: project.revision }); redoStack = [];
-    dirty = false; checkData = null; render();
+    dirty = false; checkData = null;
+    await refreshDerived();
+    viewport?.load(project.parts, { fit: false, hardware: viewportHardware(), joints: project.joints });
+    viewport?.setHardwareVisible(selectedKind === 'joint');
+    render();
   } catch (error) {
     showRightError(error.message);
   }
@@ -603,10 +929,22 @@ async function undoRedo(redo = false) {
     const restored = await api('/projects/' + encodeURIComponent(project.id) + '/restore/' + (redo ? entry.after : entry.before),
       payload('POST', { expected_revision: project.revision }));
     project = restored; proposal = null; conflict = null; previewParts = null; dirty = false; checkData = null;
-    try { reviewData = await api('/projects/' + encodeURIComponent(project.id) + '/review'); } catch { reviewData = null; }
     viewport?.load(project.parts, { fit: false, hardware: [], joints: project.joints });
-    if (selectedId) viewport?.setSelection(selectedId);
-    target.push(entry); render();
+    viewport?.setHardwareVisible(false);
+    if (selectedKind === 'part' && selectedId) viewport?.setSelection(selectedId);
+    else if (selectedKind === 'parts') viewport?.highlightParts([...selectedIds]);
+    target.push(entry);
+    render();
+    await refreshDerived();
+    viewport?.load(project.parts, { fit: false, hardware: viewportHardware(), joints: project.joints });
+    if (selectedKind === 'joint') {
+      const group = jointGroupFor(selectedId);
+      if (group) setJointView(group, jointViewMode);
+    } else {
+      viewport?.setHardwareVisible(false);
+      if (selectedId) viewport?.setSelection(selectedId);
+    }
+    render();
   } catch (error) {
     showRightError(error.message);
   }
@@ -626,23 +964,24 @@ async function pairJoint(jointId) {
   }
 }
 
-async function saveJoint(jointId, note) {
+async function saveJointGroup(jointIds, note) {
   const before = project.revision;
   const next = structuredClone(project);
-  const joint = next.joints.find(item => item.id === jointId);
-  if (!joint) return;
-  joint.assembly_note = note;
-  for (const input of document.querySelectorAll('[data-joint-hw]')) {
-    const index = Number(input.dataset.jointHw);
-    const quantity = Number(input.value);
-    if (!Number.isInteger(quantity) || quantity < 1) { showRightError('五金数量必须是正整数。'); return; }
-    if (joint.hardware?.[index]) joint.hardware[index].quantity = quantity;
+  const targets = next.joints.filter(item => jointIds.includes(item.id));
+  if (!targets.length) return;
+  const quantities = [...document.querySelectorAll('[data-joint-hw]')].map(input => ({ index: Number(input.dataset.jointHw), quantity: Number(input.value) }));
+  if (quantities.some(item => !Number.isInteger(item.quantity) || item.quantity < 1)) { showRightError('五金数量必须是正整数。'); return; }
+  for (const joint of targets) {
+    joint.assembly_note = note;
+    for (const item of quantities) if (joint.hardware?.[item.index]) joint.hardware[item.index].quantity = item.quantity;
   }
   try {
     project = await api('/projects/' + encodeURIComponent(project.id), payload('PUT', { expected_revision: project.revision, patch: { joints: next.joints } }));
     undoStack.push({ before, after: project.revision }); redoStack = [];
-    try { reviewData = await api('/projects/' + encodeURIComponent(project.id) + '/review'); } catch { reviewData = null; }
-    viewport?.load(project.parts, { fit: false, hardware: [], joints: project.joints });
+    await refreshDerived();
+    viewport?.load(project.parts, { fit: false, hardware: viewportHardware(), joints: project.joints });
+    const group = jointGroupFor(selectedId);
+    if (group) setJointView(group, jointViewMode);
     render();
   } catch (error) {
     showRightError(error.message);
@@ -823,6 +1162,7 @@ function previewTransform(partId) {
 }
 
 async function previewPart(partId, fields, allowRedesign = false) {
+  const ticket = ++partPreviewTicket;
   const part = project.parts.find(item => item.id === partId);
   if (!part) return;
   const values = {};
@@ -840,11 +1180,13 @@ async function previewPart(partId, fields, allowRedesign = false) {
       payload('POST', { expected_revision: project.revision, fingerprint: group.fingerprint,
         length_mm: values.length, width_mm: values.width, thickness_mm: values.thickness,
         material_id: values.material_id, allow_redesign: allowRedesign }));
+    if (ticket !== partPreviewTicket) return;
     proposal = preview; conflict = null; previewParts = preview.patch?.parts || project.parts;
     viewport?.load(previewParts, { fit: false, hardware: [], joints: project.joints });
     viewport?.setSelection(partId);
     render();
   } catch (error) {
+    if (ticket !== partPreviewTicket) return;
     const detail = error.detail || {};
     if (detail.code === 'preservation_decision' && !allowRedesign) {
       proposal = null; previewParts = null; conflict = { message: detail.message, fields: { ...fields }, values };
@@ -857,19 +1199,38 @@ async function previewPart(partId, fields, allowRedesign = false) {
 
 async function acceptPreview() {
   if (!proposal) return;
+  partPreviewTicket += 1;
   const before = project.revision;
+  const targetId = proposal.target_id || null;
+  const designPatch = proposal.redesign ? { design_intent: 'redesign' } : {};
   try {
     const accepted = proposal.kind === 'delete'
-      ? await api('/projects/' + encodeURIComponent(project.id), payload('PUT', { expected_revision: project.revision, patch: { parts: previewParts, joints: previewJoints || project.joints } }))
-      : (proposal.kind === 'transform' || proposal.kind === 'holes' || proposal.kind === 'features' || proposal.kind === 'pair' || proposal.kind === 'batch-material')
-      ? await api('/projects/' + encodeURIComponent(project.id), payload('PUT', { expected_revision: project.revision, patch: { parts: previewParts } }))
+      ? await api('/projects/' + encodeURIComponent(project.id), payload('PUT', { expected_revision: project.revision, patch: { parts: previewParts, joints: previewJoints || project.joints, ...designPatch } }))
+      : (proposal.kind === 'transform' || proposal.kind === 'holes' || proposal.kind === 'features' || proposal.kind === 'pair' || proposal.kind === 'batch-material' || proposal.kind === 'parts' || proposal.kind === 'warehouse-material')
+      ? await api('/projects/' + encodeURIComponent(project.id), payload('PUT', { expected_revision: project.revision, patch: { parts: previewParts, ...(previewMaterials ? { materials: previewMaterials } : {}), ...designPatch } }))
       : await api('/projects/' + encodeURIComponent(project.id) + '/proposal/accept',
         payload('POST', { expected_revision: project.revision, proposal_id: proposal.id, accept_connections: false }));
-    project = accepted; proposal = null; conflict = null; previewParts = null; previewJoints = null; dirty = false; checkData = null; selectedIds = new Set([selectedId].filter(Boolean));
+    project = accepted;
+    if (targetId && project.parts.some(part => part.id === targetId)) {
+      selectedId = targetId; selectedKind = 'part'; selectedIds = new Set([targetId]);
+    } else {
+      selectedIds = new Set([selectedId].filter(Boolean));
+    }
+    proposal = null; conflict = null; previewParts = null; previewJoints = null; previewMaterials = null; dirty = false; checkData = null;
     undoStack.push({ before, after: accepted.revision }); redoStack = [];
-    try { reviewData = await api('/projects/' + encodeURIComponent(project.id) + '/review'); } catch { reviewData = null; }
-    viewport?.load(project.parts, { fit: false, hardware: [], joints: project.joints });
+    viewport?.load(project.parts, { fit: false, hardware: [], joints: project.joints, materials: project.materials });
+    viewport?.setHardwareVisible(false);
     viewport?.setSelection(selectedId);
+    render();
+    await refreshDerived();
+    viewport?.load(project.parts, { fit: false, hardware: viewportHardware(), joints: project.joints, materials: project.materials });
+    if (selectedKind === 'joint') {
+      const group = jointGroupFor(selectedId);
+      if (group) setJointView(group, jointViewMode);
+    } else {
+      viewport?.setHardwareVisible(false);
+      viewport?.setSelection(selectedId);
+    }
     render();
   } catch (error) {
     showRightError(error.message);
@@ -877,9 +1238,16 @@ async function acceptPreview() {
 }
 
 function cancelPreview() {
-  proposal = null; conflict = null; previewParts = null; previewJoints = null;
-  if (viewport && project) viewport.load(project.parts, { fit: false, hardware: [], joints: project.joints });
-  if (selectedId) viewport?.setSelection(selectedId);
+  partPreviewTicket += 1;
+  proposal = null; conflict = null; previewParts = null; previewJoints = null; previewMaterials = null;
+  if (viewport && project) viewport.load(project.parts, { fit: false, hardware: viewportHardware(), joints: project.joints, materials: project.materials });
+  if (selectedKind === 'joint') {
+    const group = jointGroupFor(selectedId);
+    if (group) setJointView(group, jointViewMode);
+  } else {
+    viewport?.setHardwareVisible(false);
+    if (selectedId) viewport?.setSelection(selectedId);
+  }
   render();
 }
 
@@ -897,12 +1265,22 @@ async function showCutLayout() {
 async function generatePackage() {
   if (!project) return;
   try {
+    if (!reviewData?.complete) {
+      reviewData = await api('/projects/' + encodeURIComponent(project.id) + '/review/accept-current',
+        payload('POST', { expected_revision: project.revision }));
+      project = await api('/projects/' + encodeURIComponent(project.id));
+      await refreshDerived();
+    }
     await api('/projects/' + encodeURIComponent(project.id) + '/exports', payload('POST', { expected_revision: project.revision }));
-    docsData = await api('/projects/' + encodeURIComponent(project.id) + '/exports');
+    [docsData, productionData] = await Promise.all([
+      api('/projects/' + encodeURIComponent(project.id) + '/exports'),
+      api('/projects/' + encodeURIComponent(project.id) + '/checks'),
+    ]);
+    currentExport = (docsData.exports || []).some(item => item.current);
     render();
   } catch (error) {
     if (Array.isArray(error.detail?.checks)) {
-      checkData = { revision: project.revision, checks: error.detail.checks };
+      checkData = await api('/projects/' + encodeURIComponent(project.id) + '/checks');
       docsData = null; render();
     } else {
       showRightError(error.message);
@@ -913,7 +1291,10 @@ async function generatePackage() {
 async function showDocuments() {
   if (!project) return;
   try {
-    docsData = await api('/projects/' + encodeURIComponent(project.id) + '/exports');
+    [docsData, productionData] = await Promise.all([
+      api('/projects/' + encodeURIComponent(project.id) + '/exports'),
+      api('/projects/' + encodeURIComponent(project.id) + '/checks'),
+    ]);
     cutData = null; selectedKind = null; selectedId = null; checkData = null;
     render();
   } catch (error) {
@@ -932,22 +1313,29 @@ async function runCheck() {
   }
 }
 
-function renderMeasure(value) {
+function renderInspectHud() {
   const hud = $('measure-hud');
-  if (!value) { hud.hidden = true; return; }
+  if (tool !== 'inspect') { hud.hidden = true; return; }
   hud.hidden = false;
-  if (value.preview === false) { hud.replaceChildren('点选端点或中点作为起点'); return; }
-  if (value.preview) { hud.replaceChildren('吸附：' + (value.snap || '面') + ' · 点击定起点'); return; }
-  if (value.pending) { hud.replaceChildren('起点已定 · ' + (value.snap || '吸附') + ' · 移到终点'); return; }
-  if (value.hover && value.distance_mm !== undefined) { hud.replaceChildren(el('strong', {}, fmt(value.distance_mm) + ' mm'), el('span', {}, (value.snap || '') + ' · 点击确定 · Esc 退出')); return; }
-  if (value.distance_mm !== undefined) {
-    hud.replaceChildren(el('strong', {}, fmt(value.distance_mm) + ' mm'), el('span', {}, (value.snap || '') + ' · 点击再测 · Esc 退出'));
+  if (selectedKind === 'part' && selectedId) {
+    const part = inspectionPart(selectedId);
+    if (part) {
+      const dims = semanticDims(part, groupFor(part.id));
+      hud.replaceChildren(el('strong', {}, part.name), el('span', {}, fmt(dims.length) + ' × ' + fmt(dims.width) + ' × ' + fmt(dims.thickness) + ' mm · 局部尺寸'));
+      return;
+    }
+    hud.replaceChildren('检查数据正在更新');
+    return;
   }
+  if (selectedKind === 'parts' && selectedIds.size) { hud.replaceChildren(el('strong', {}, selectedIds.size + ' 个板件'), el('span', {}, '显示共同属性 · 不推测对象间距离')); return; }
+  if (selectedKind === 'joint' && selectedId) { hud.replaceChildren(el('strong', {}, '连接检查'), el('span', {}, '板件 · 特征 · 五金')); return; }
+  hud.replaceChildren('选择板件或连接，查看可靠尺寸');
 }
 
 function updateTools() {
   document.querySelectorAll('[data-tool]').forEach(button => button.classList.toggle('on', button.dataset.tool === tool));
-  $('status-text').textContent = tool === 'measure' ? '测量中' : tool === 'translate' ? '拖动移动' : tool === 'rotate' ? '拖动旋转' : tool === 'scale' ? '拉伸' : tool === 'advanced' ? '高级工具' : '编辑器';
+  $('status-text').textContent = tool === 'inspect' ? '检查尺寸' : tool === 'translate' ? '拖动移动' : tool === 'rotate' ? '拖动旋转' : tool === 'scale' ? '拉伸' : tool === 'advanced' ? '高级工具' : '编辑器';
+  renderInspectHud();
 }
 
 function activeEditorIds(){return selectedIds.size?[...selectedIds]:selectedId?[selectedId]:[];}
@@ -968,6 +1356,56 @@ function editorHideSelected() {
   renderAdvancedPanel();
 }
 function editorExplode(exploded) { viewport.setExploded(exploded); renderAdvancedPanel(); }
+function uniquePartId(stem) {
+  const used = new Set(project.parts.map(part => part.id));
+  const base = String(stem || 'user_board').toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 68) || 'user_board';
+  let candidate = base, index = 2;
+  while (used.has(candidate)) candidate = (base + '_' + index++).slice(0, 80);
+  return candidate;
+}
+function nextPartPosition(size) {
+  const right = project.parts.reduce((value, part) => Math.max(value, Number(part.position_mm?.[0] || 0) + Number(part.size_mm?.[0] || 0) / 2), 0);
+  return [Math.round((right + size[0] / 2 + 50) * 100) / 100, size[1] / 2, 0];
+}
+function previewPartCollection(parts, target, summary) {
+  previewParts = parts; previewJoints = null; conflict = null;
+  proposal = { kind: 'parts', target_id: target.id, redesign: true, summary };
+  viewport?.load(previewParts, { fit: true, hardware: [], joints: project.joints });
+  viewport?.setSelection(target.id);
+  render();
+}
+function editorAddPart() {
+  const materialId = Object.keys(project.materials || {})[0];
+  if (!materialId) throw new Error('先为项目添加一种板材，再新建板件。');
+  const id = uniquePartId('user_board');
+  const size = [300, 18, 200];
+  const part = {
+    id, name: '新板件', kind: 'board', material_id: materialId,
+    size_mm: size, position_mm: nextPartPosition(size), rotation_deg: [0, 0, 0],
+    outline_mm: null, plane_cuts: [], features: [],
+  };
+  const parts = structuredClone(project.parts); parts.push(part);
+  previewPartCollection(parts, part, '新增板件 300 × 200 × 18 mm。采用后写入新版本，再设置尺寸和位置。');
+}
+function editorDuplicatePart() {
+  if (selectedKind !== 'part' || !selectedId) throw new Error('先选中一个要复制的板件。');
+  const source = project.parts.find(part => part.id === selectedId);
+  if (!source) throw new Error('找不到要复制的板件。');
+  const part = structuredClone(source);
+  part.id = uniquePartId(source.id + '_copy');
+  part.name = source.name + ' 副本';
+  part.position_mm = nextPartPosition(part.size_mm);
+  const usedFeatures = new Set(project.parts.flatMap(item => (item.features || []).map(feature => feature.id)));
+  part.features = (part.features || []).map((feature, index) => {
+    const copy = structuredClone(feature);
+    const base = (part.id + '_' + copy.kind + '_' + (index + 1)).slice(0, 90);
+    let id = base, suffix = 2;
+    while (usedFeatures.has(id)) id = (base + '_' + suffix++).slice(0, 100);
+    usedFeatures.add(id); copy.id = id; return copy;
+  });
+  const parts = structuredClone(project.parts); parts.push(part);
+  previewPartCollection(parts, part, '复制“' + source.name + '”及其孔槽；连接不会自动复制。');
+}
 function editorMirror() {
   if (!selectedId) throw new Error('先选中要镜像的部件。');
   viewport.setTool('mirror');
@@ -990,9 +1428,14 @@ function renderAdvancedPanel() {
         button('拆开看', () => editorExplode(true)),
         button('合上', () => editorExplode(false))
       ),
+      el('h3', {}, '板件'),
+      el('div', { class: 'advanced-row' },
+        button('新建板件', editorAddPart),
+        button('复制选中', editorDuplicatePart, selectedKind !== 'part' || !selectedId)
+      ),
       el('h3', {}, '几何'),
       el('div', { class: 'advanced-row' },
-        button('沿 X 镜像选中', editorMirror, !selectedId)
+        button('沿 X 镜像选中', editorMirror, selectedKind !== 'part' || !selectedId)
       )
     )
   );
@@ -1007,7 +1450,7 @@ function deleteSelectedParts() {
   next.joints = (next.joints || []).filter(joint => !(joint.part_ids || []).some(id => ids.includes(id)));
   previewParts = next.parts;
   previewJoints = next.joints;
-  proposal = { kind: 'delete', summary: '删除 ' + ids.length + ' 件板件及关联连接。' };
+  proposal = { kind: 'delete', redesign: true, summary: '删除 ' + ids.length + ' 件板件及关联连接。' };
   conflict = null; selectedId = null; selectedIds = new Set(); selectedKind = null;
   viewport?.load(previewParts, { fit: false, hardware: [], joints: previewJoints });
   render();
@@ -1021,11 +1464,11 @@ function setTool(next) {
     updateTools();
     return;
   }
-  const viewportTool = ['measure', 'translate', 'rotate', 'scale'].includes(next) ? next : 'select';
+  const viewportTool = ['translate', 'rotate', 'scale'].includes(next) ? next : 'select';
   viewport?.setTool(viewportTool);
-  if (next === 'measure') {
+  if (next === 'inspect') {
     $('measure-hud').hidden = false;
-    $('measure-hud').replaceChildren('点选端点或中点作为起点');
+    renderInspectHud();
   } else if (next === 'translate' || next === 'rotate') {
     $('measure-hud').hidden = false;
     $('measure-hud').replaceChildren(next === 'translate' ? '拖动轴移动零件 · 松开后预览' : '拖动圆环旋转零件 · 松开后预览');
@@ -1033,16 +1476,16 @@ function setTool(next) {
     $('measure-hud').hidden = true;
   }
   updateTools();
-  if (next === 'select') renderRight();
+  if (next === 'select' || next === 'inspect') renderRight();
 }
 
 window.addEventListener('keydown', event => {
   if ((event.key === 'Delete' || event.key === 'Backspace') && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName) && activeEditorIds().length) { event.preventDefault(); deleteSelectedParts(); return; }
-  if (event.key === 'Escape' && tool === 'measure') {
-    viewport?.clearMeasurement();
-    $('measure-hud').hidden = true;
+  if (event.key === 'Escape' && tool === 'inspect') {
+    setTool('select');
   }
 });
+window.addEventListener('resize', syncViewportOcclusion);
 
 $('undo-button').addEventListener('click', () => undoRedo(false));
 $('redo-button').addEventListener('click', () => undoRedo(true));
@@ -1053,9 +1496,21 @@ document.querySelectorAll('[data-view]').forEach(button => button.addEventListen
   viewport?.setView(button.dataset.view);
 }));
 document.querySelectorAll('[data-action="check"]').forEach(button => button.addEventListener('click', runCheck));
-$('check-top').addEventListener('click', runCheck);
-$('docs-button').addEventListener('click', showDocuments);
+$('package-button').addEventListener('click', showDocuments);
 $('cut-button').addEventListener('click', showCutLayout);
+$('new-project').addEventListener('click', () => { location.href = '/?new=1'; });
+const settingsPanel = createSettingsPanel({ api, getProject: () => project, onImportProject: imported => openProject(imported.id) });
+$('settings-button').addEventListener('click', () => settingsPanel.toggle());
+$('inspector-toggle').addEventListener('click', () => {
+  const panel = document.querySelector('.right');
+  const collapsed = panel.classList.toggle('collapsed');
+  const toggle = $('inspector-toggle');
+  toggle.setAttribute('aria-expanded', String(!collapsed));
+  toggle.setAttribute('aria-label', collapsed ? '展开属性面板' : '收起属性面板');
+  toggle.title = collapsed ? '展开属性面板' : '收起属性面板';
+  syncViewportOcclusion();
+});
+$('project-picker').addEventListener('change', event => { if (event.target.value) openProject(event.target.value).catch(error => showEmpty(error.message)); });
 $('open-sample').addEventListener('click', openSample);
 $('objects-tab').addEventListener('click', () => { leftTab = 'objects'; render(); });
 $('warehouse-tab').addEventListener('click', showWarehouse);

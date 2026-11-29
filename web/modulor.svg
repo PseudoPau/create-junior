@@ -1,22 +1,60 @@
-<svg class="person" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 260" role="img" aria-label="以身体为尺度：抬臂站姿标注身高，坐姿标注坐高与臀宽">
-  <g fill="none" stroke="currentColor" stroke-width=".8" opacity=".22">
-    <path d="M24 239H248M49 62H128M49 136H128M49 195H128M49 239V62M128 239V28"/>
-    <path d="M155 202H241M156 131H241M241 202V131"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 300" role="img" aria-labelledby="title desc">
+  <title id="title">身体比例与坐姿参考</title>
+  <desc id="desc">以自然站姿、抬臂站姿、正坐、靠坐和盘腿姿态，对照 226、183、140、113、86、70、43 厘米基线。</desc>
+  <defs>
+    <style>
+      .rule{stroke:#747672;stroke-width:1;opacity:.25}.rule.major{opacity:.48}.outline{fill:none;stroke-linecap:round;stroke-linejoin:round}.warm{stroke:#8a8074}.soft{stroke:#a19d95}.cool{stroke:#6f7472}.ink{fill:#5d605d}.label{font:500 9px system-ui,-apple-system,"PingFang SC",sans-serif;fill:#666863}.number{font:500 9px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#555752}
+    </style>
+  </defs>
+
+  <g aria-hidden="true">
+    <path class="rule major" d="M12 18H602M12 70H602M12 119H602M12 154H602M12 190H602M12 214H602M12 250H602M12 276H602"/>
+    <g class="number" text-anchor="end">
+      <text x="599" y="15">226</text><text x="599" y="67">183</text><text x="599" y="116">140</text><text x="599" y="151">113</text><text x="599" y="187">86</text><text x="599" y="211">70</text><text x="599" y="247">43</text>
+    </g>
+    <text class="label" x="599" y="269" text-anchor="end">cm</text>
   </g>
-  <g fill="currentColor">
-    <ellipse cx="91" cy="77" rx="10" ry="13"/>
-    <path d="M85 90L84 96Q73 99 70 111L62 143L57 173Q56 179 60 180Q64 181 66 174L72 146L79 123L78 162L81 181L75 211L73 234L67 237Q65 241 76 240L82 239L85 213L93 188L98 211L105 237L117 240Q121 239 117 235L111 233L108 208L101 178L104 151L104 119L114 103Q122 90 123 75L124 49L128 32Q129 27 126 26Q123 25 121 31L117 48L115 74Q113 87 103 95L98 92L98 89Z"/>
-    <ellipse cx="181" cy="144" rx="8" ry="10"/>
-    <path d="M177 155Q168 159 170 171L171 192Q172 200 181 202L207 204L209 232L223 233Q227 231 221 229L216 228L215 202Q215 195 207 195L188 191L186 169L194 182L211 185Q216 183 211 180L199 177L188 158Z"/>
+
+  <g class="outline warm" stroke-width="3" transform="translate(35 54)">
+    <path d="M47 19c-7 1-11 8-10 15 1 8 7 12 14 10 7-2 10-9 8-16-1-6-6-10-12-9Z"/>
+    <path d="M43 44c-9 13-12 31-10 52 1 18 4 35 1 54-3 21-6 42-4 64m22-169c11 18 14 38 11 59-3 19-7 36-5 55 2 17 8 35 13 53"/>
+    <path d="M39 58c-10 17-17 35-18 54-1 14 3 26 10 37m28-90c7 15 19 24 34 29 11 4 23 7 34 8"/>
+    <path d="M29 214c8 4 16 4 24 1m17-3c8 3 16 2 23-1"/>
   </g>
-  <g fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" opacity=".55">
-    <path d="M171 205H209M172 205V238M207 205V238M167 175V205"/>
-    <path d="M43 64V239M39 64H47M39 239H47M238 133V202M234 133H242M234 202H242"/>
-    <path d="M77 164V190M104 164V190M77 187H104M77 183V191M104 183V191M105 187H134"/>
+
+  <g class="outline soft" stroke-width="2.7" transform="translate(136 38)">
+    <path d="M43 18c-7 2-10 9-8 16 2 8 9 12 16 9 7-3 9-10 6-17-2-6-8-10-14-8Z"/>
+    <path d="M40 44c-4 20-5 40-1 60 4 18 9 34 7 53-2 23-8 45-10 68m17-181c11 18 13 38 10 59-3 18-4 35 1 53 6 22 13 43 19 65"/>
+    <path d="M38 61c-9 19-15 38-16 59m39-60c8 17 17 33 26 48"/>
+    <path d="M35 226c7 3 15 3 22 0m25-5c8 3 15 2 21-2"/>
   </g>
-  <g class="body-figure-labels" fill="currentColor" font-family="Segoe UI,Microsoft YaHei,sans-serif" font-size="13">
-    <text x="20" y="150" text-anchor="middle" transform="rotate(-90 20 150)">身高</text>
-    <text x="256" y="171" text-anchor="middle" transform="rotate(-90 256 171)">坐高</text>
-    <text x="137" y="191">臀宽</text>
+
+  <g class="ink" transform="translate(249 0)">
+    <path d="M45 54c-10 0-17 8-17 18 0 11 8 19 18 19 10 0 17-9 16-19-1-10-8-18-17-18Z"/>
+    <path d="M33 92c-9 15-11 34-8 55l7 45-10 36-12 48h17l17-50 5-27 8 30 16 47h17l-13-50-9-35 6-45c2-19-2-38-12-53-8 5-19 5-29-1Z"/>
+    <path d="M31 103 15 135 4 165l12 6 17-29 14-27ZM55 103c6-20 12-40 18-60l-2-25 8-15 10 5-6 14 4 24-7 64-12 20Z"/>
+    <path d="M73 2c-4 2-5 7-2 11 3 4 8 5 12 2 4-3 4-8 1-12-3-3-7-4-11-1Z"/>
+  </g>
+
+  <g class="outline warm" stroke-width="2.8" transform="translate(336 83)">
+    <path d="M44 16c-7 1-11 8-10 15 1 8 7 13 14 11 7-2 10-9 8-16-1-7-6-11-12-10Z"/>
+    <path d="M39 43c-7 14-8 31-3 47 4 13 11 25 23 33 13 8 29 9 47 9m-54-83c7 13 14 26 22 38 8 11 18 17 31 19"/>
+    <path d="M106 132c4 16 7 33 9 50m-55-58c-8 19-15 38-21 58M35 182h98m-99 0 6-55" opacity=".75"/>
+  </g>
+
+  <g class="outline cool" stroke-width="3" transform="translate(448 77)">
+    <path d="M59 17c-7 1-12 7-11 15 1 8 7 13 14 12 7-2 11-9 9-16-1-7-6-11-12-11Z"/>
+    <path d="M54 45c-11 12-17 29-16 47 1 17 9 30 22 40 13 9 29 13 48 13"/>
+    <path d="M43 63c-12 14-23 28-34 43m53-48c9 14 20 25 34 34 9 6 18 10 27 13"/>
+    <path d="M108 145c-4 12-13 20-27 25-10 4-23 6-38 7m65-32c7 13 14 25 21 37M31 183h114" opacity=".8"/>
+  </g>
+
+  <g aria-hidden="true" class="outline cool" stroke-width="1.2" opacity=".7">
+    <path d="M280 18v258M271 70h18M271 119h18M271 154h18M271 190h18M271 214h18M271 250h18"/>
+    <circle cx="280" cy="154" r="3" fill="#6f7472" stroke="none"/>
+  </g>
+
+  <g class="label" text-anchor="middle">
+    <text x="94" y="294">自然站姿</text><text x="191" y="294">身体比例</text><text x="280" y="294">抬臂基准</text><text x="415" y="294">正坐</text><text x="523" y="294">靠坐 / 盘腿</text>
   </g>
 </svg>

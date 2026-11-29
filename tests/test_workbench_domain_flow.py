@@ -85,6 +85,49 @@ def test_width_change_requires_explicit_redesign_and_does_not_commit_preview(tmp
     assert store.load(project['id']).model_dump(mode='json')['parts'] == project['parts']
 
 
+def test_fit_batch_builds_one_atomic_preview_without_committing(tmp_path):
+    store, project, client, url = setup(tmp_path)
+    project = client.post(url + '/baseline', json={'expected_revision': 1}).json()
+    before = store.load(project['id']).model_dump(mode='json')
+    response = client.post(url + '/modules/sitting-support/batch-edit-preview', json={
+        'expected_revision': project['revision'],
+        'allow_redesign': True,
+        'edits': [
+            {'key': 'seat_height_mm', 'value': 430, 'decision': 'adopt'},
+            {'key': 'seat_width_mm', 'value': 440, 'decision': 'adopt'},
+        ],
+    })
+    assert response.status_code == 200, response.text
+    proposal = response.json()
+    assert proposal['source'] == 'fit_batch'
+    assert proposal['base_revision'] == project['revision']
+    assert proposal['patch']['design_intent'] == 'redesign'
+    assert [item['key'] for item in proposal['edit']['items']] == [
+        'seat_height_mm', 'seat_width_mm']
+    seat = next(part for part in proposal['patch']['parts'] if part['kind'] == 'seat_board')
+    assert seat['position_mm'][1] + seat['size_mm'][1] / 2 == 430
+    assert seat['size_mm'][0] == 440
+    assert store.load(project['id']).model_dump(mode='json') == before
+    proposals = list((store.directory(project['id']) / 'proposals').glob('*.json'))
+    assert len(proposals) == 1
+
+
+def test_fit_batch_conflict_rejects_every_edit_before_saving_candidate(tmp_path):
+    store, project, client, url = setup(tmp_path)
+    project = client.post(url + '/baseline', json={'expected_revision': 1}).json()
+    response = client.post(url + '/modules/sitting-support/batch-edit-preview', json={
+        'expected_revision': project['revision'],
+        'edits': [
+            {'key': 'seat_height_mm', 'value': 430},
+            {'key': 'seat_width_mm', 'value': 440},
+        ],
+    })
+    assert response.status_code == 409
+    assert response.json()['detail']['code'] == 'preservation_decision'
+    assert store.load(project['id']).revision == project['revision']
+    assert not list((store.directory(project['id']) / 'proposals').glob('*.json'))
+
+
 def test_scale_anchor_must_match_an_actual_model_dimension(tmp_path):
     _, _, client, url = setup(tmp_path)
     assert client.post(url + '/scale-anchor', json={

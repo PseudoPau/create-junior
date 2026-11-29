@@ -20,6 +20,8 @@ from app.workbench.proposals import ImportProposal, build_proposal
 from app.workbench.engine import build_checks, build_package, check_coverage
 from app.workbench.commands import Interaction, dimension_command, interaction_record, append_record, mark_accepted, mark_proposal_records, history
 from app.workbench.module_fit import FitRequest, RevisionRequest, fit_preview
+from app.workbench.inspection import inspection_projection
+from app.workbench.experience_checks import experience_checks
 
 router = APIRouter(prefix="/api/workbench")
 workbench_store = WorkbenchStore()
@@ -63,7 +65,16 @@ def get_project(project_id: UUID):
 @router.get("/projects/{project_id}/checks")
 def project_checks(project_id: UUID):
     project = load(project_id)
-    return {"revision": project.revision, "checks": build_checks(project.model_dump(mode="json")), "coverage": check_coverage()}
+    data = project.model_dump(mode="json")
+    return {"revision": project.revision, "experience_checks": experience_checks(project),
+            "checks": build_checks(data), "coverage": check_coverage()}
+
+
+@router.get("/projects/{project_id}/inspection")
+def project_inspection(project_id: UUID):
+    """Read-only inspection projection bound to the current stored revision."""
+    return inspection_projection(load(project_id))
+
 
 @router.put("/projects/{project_id}", response_model=Project)
 def update_project(project_id: UUID, body: UpdateProject):
@@ -628,11 +639,6 @@ def interaction_history(project_id: UUID):
         project = load(project_id)
         return {"revision": project.revision, "records": history(workbench_store, project)}
 
-
-@router.get("/projects/{project_id}/checks")
-def checks(project_id: UUID):
-    project = load(project_id).model_dump(mode="json")
-    return {"revision": project["revision"], "checks": build_checks(project), "coverage": check_coverage()}
 
 @router.post("/projects/{project_id}/confirm", response_model=Project)
 def confirm(project_id: UUID, body: ConfirmProject):

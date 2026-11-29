@@ -56,6 +56,84 @@ def create_review_router(store_source):
                 project = store().change(project.id, project.revision, {}, enable_review=True)
             return review_projection(project)
 
+    @router.post('/projects/{project_id}/review/prepare-production')
+    def prepare_production(project_id: UUID, body: ReviewRevision):
+        """Enter fabrication review without asking for every accepted fit value again."""
+        with store().lock:
+            project = load(project_id)
+            if project.revision != body.expected_revision:
+                raise HTTPException(409, '设计已更新，请重新读取当前版本。')
+            projection = review_projection(project)
+            dimensions = projection['dimensions']
+            actions = [{
+                'category': 'dimension', 'id': item['id'],
+                'fingerprint': item['fingerprint'], 'decision': 'adopt',
+            } for item in dimensions if item.get('fingerprint')]
+            patch = {}
+            if not project.scale or not project.scale.confirmed:
+                seat_height = next((item['current_value'] for item in dimensions
+                                    if item.get('key') == 'seat_height_mm' and item.get('fingerprint')), None)
+                if seat_height is not None:
+                    patch['scale'] = {
+                        'kind': 'target', 'confirmed': True, 'length_mm': seat_height,
+                        'note': '用户采用当前 AI 设计并继续进行生产准备。',
+                    }
+            try:
+                updated = store().change(project.id, project.revision, patch,
+                    review_actions=actions, enable_review=True)
+            except RevisionConflict as error:
+                raise HTTPException(409, str(error)) from None
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            return review_projection(updated)
+
+    @router.post('/projects/{project_id}/review/accept-current')
+    def accept_current(project_id: UUID, body: ReviewRevision):
+        """Treat the explicit package action as one review of the visible version."""
+        from app.workbench.engine import build_checks
+        from app.workbench.experience_checks import experience_checks
+        with store().lock:
+            project = load(project_id)
+            if project.revision != body.expected_revision:
+                raise HTTPException(409, '设计已更新，请重新读取当前版本。')
+            projection = review_projection(project)
+            actions = [{
+                'category': item['category'], 'id': item['id'],
+                'fingerprint': item['fingerprint'], 'decision': 'adopt',
+            } for name in ('dimensions', 'board_groups', 'node_groups')
+              for item in projection[name] if item.get('fingerprint')]
+            patch = {}
+            if not project.scale or not project.scale.confirmed:
+                seat_height = next((item['current_value'] for item in projection['dimensions']
+                                    if item.get('key') == 'seat_height_mm' and item.get('fingerprint')), None)
+                if seat_height is not None:
+                    patch['scale'] = {
+                        'kind': 'target', 'confirmed': True, 'length_mm': seat_height,
+                        'note': '用户选择以当前可见设计生成加工包。',
+                    }
+            candidate = project.model_dump(mode='json')
+            candidate.update(patch)
+            failures = [issue for issue in build_checks(candidate)
+                        if issue['severity'] == 'blocker' and issue['code'] != 'joint_unconfirmed']
+            collision = next(item for item in experience_checks(project) if item['key'] == 'collision')
+            if collision['status'] == 'fail':
+                failures.append({
+                    'code': 'collision_detected', 'severity': 'blocker',
+                    'message': collision['summary'], 'part_ids': collision['part_ids'],
+                })
+            if failures:
+                raise HTTPException(422, {'message': '当前设计还有明确的生产问题。', 'checks': failures})
+            joint_ids = {joint_id for item in projection['node_groups']
+                         for joint_id in item.get('joint_ids', [])}
+            try:
+                updated = store().change(project.id, project.revision, patch,
+                    accepted_joint_ids=joint_ids, review_actions=actions, enable_review=True)
+            except RevisionConflict as error:
+                raise HTTPException(409, str(error)) from None
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from None
+            return review_projection(updated)
+
     @router.post('/projects/{project_id}/review/confirm')
     def confirm(project_id: UUID, body: ReviewDecision):
         with store().lock:

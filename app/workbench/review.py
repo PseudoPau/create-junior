@@ -59,7 +59,7 @@ def apply_review_actions(data: dict, actions: list[dict] | None, enable: bool = 
         key = f'{action["category"]}:{action["id"]}'
         item = items.get(key)
         if item is None or not item.get('fingerprint'):
-            raise ValueError('当前对象无法确认，请先补齐模型定义。')
+            raise ValueError(f'无法确认 {action["category"]}「{action["id"]}」；模型定义已变化，请刷新后重试。')
         if action['fingerprint'] != item['fingerprint']:
             raise ValueError('确认内容已改变，请重新查看当前对象。')
         ledger['confirmations'][key] = {
@@ -77,13 +77,16 @@ def review_projection(project: Project) -> dict:
             record = records.get(f'{item["category"]}:{item["id"]}')
             confirmed = bool(record and item.get('fingerprint') == record.fingerprint)
             item['confirmed'] = confirmed
-            item['review_status'] = 'confirmed' if confirmed else 'needs_review'
+            item['review_status'] = 'unavailable' if not item.get('fingerprint') else 'confirmed' if confirmed else 'needs_review'
             item['decision'] = record.decision if confirmed else None
-    required = [item for name in ('dimensions', 'board_groups', 'node_groups') for item in groups[name]]
-    complete = bool(groups['dimensions'] and groups['board_groups'] and groups['node_groups']) and all(
+    required = [item for name in ('dimensions', 'board_groups', 'node_groups') for item in groups[name]
+                if name != 'dimensions' or item.get('fingerprint')]
+    complete = bool(groups['board_groups'] and groups['node_groups']) and all(
         item['confirmed'] for item in required)
     return {'revision': project.revision, 'enabled': project.review_state is not None,
-            'complete': complete, 'remaining': sum(not item['confirmed'] for item in required), **groups}
+            'complete': complete, 'remaining': sum(not item['confirmed'] for item in required),
+            'unavailable_dimensions': [item['key'] for item in groups['dimensions'] if not item.get('fingerprint')],
+            **groups}
 
 
 def review_blockers(project: Project) -> list[dict]:

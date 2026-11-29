@@ -5,21 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Junior · 编辑器</title>
-<link rel="stylesheet" href="/static/editor.css?v=20261124-ui17">
+<link rel="stylesheet" href="/static/editor.css?v=20261129-ui31"><link rel="stylesheet" href="/static/header.css?v=2"><link rel="stylesheet" href="/static/settings-panel.css?v=1">
 <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
 <body>
 <div id="editor" class="editor">
   <header class="top">
     <a class="brand" href="/" aria-label="Junior 首页">junior<span>.</span></a>
-    <div class="project"><strong id="project-name">打开一个项目</strong><small id="project-meta">本机</small></div>
-    <nav class="modes"><a href="/" id="main-link">AI</a><span aria-current="page">编辑器</span></nav>
+    <nav class="workspace-mode-switch" aria-label="工作模式"><a id="mode-ai" href="/">AI</a><span aria-current="page">编辑器</span></nav>
+    <div class="project-heading"><select id="project-picker" aria-label="打开项目"><option value="">新的设计</option></select><small id="save-status">正在连接本机工作室…</small></div>
     <div class="actions">
-      <span id="save-status">已保存</span>
-      <button id="cut-button" type="button">开料</button>
-      <button id="docs-button" type="button">文档</button>
-      <button id="check-top" type="button">检查</button>
-      <a class="ghost" href="/">首页</a>
+      <button id="new-project" type="button">新设计</button>
+      <button id="package-button" class="production-action" type="button">生成加工包</button>
+      <button id="settings-button" type="button" aria-label="AI 设置">设置</button>
     </div>
   </header>
 
@@ -40,9 +38,11 @@
         <button type="button" data-tool="translate" aria-label="移动" title="移动">✥</button>
         <button type="button" data-tool="rotate" aria-label="旋转" title="旋转">⟳</button>
         <button type="button" data-tool="scale" aria-label="拉伸" title="拉伸">⤢</button>
-        <button type="button" data-tool="measure" title="测量">↔</button>
+        <button type="button" data-tool="inspect" aria-label="检查尺寸" title="检查尺寸">⌖</button>
         <button type="button" data-action="delete" aria-label="删除选中" title="删除选中">⌫</button>
         <button type="button" data-action="check" title="检查">✓</button>
+        <button id="cut-button" type="button" title="开料" aria-label="开料">▤</button>
+        <a id="main-link" href="/" title="让 AI 调整所选" aria-label="让 AI 调整所选">AI</a>
         <span class="sep"></span>
         <button type="button" data-tool="advanced" title="高级工具">⚙</button>
       </div>
@@ -55,11 +55,11 @@
       </div>
       <div class="hud" id="measure-hud" hidden></div>
       <div class="status"><span class="dot"></span><span id="status-text">编辑器</span></div>
-      <div class="hint">拖动旋转 · 滚轮缩放 · 右拖平移</div>
+      <div class="hint">单击选择 · Shift 多选 · 双击聚焦</div>
       <div class="empty" id="empty" hidden>
         <div class="empty-card">
           <h1>从一把椅子开始</h1>
-          <p>打开样例，进入可编辑的三维模型。编辑器先做选择、尺寸、材料、测量和检查。</p>
+          <p>打开样例，进入可编辑的三维模型。编辑器支持板件、装配、工艺、尺寸检查与出图。</p>
           <button class="primary" id="open-sample" type="button">打开 CAFE CHAIR 样例</button>
           <a href="/">回主线</a>
           <p class="error" id="empty-error" hidden></p>
@@ -68,7 +68,7 @@
     </main>
 
     <aside class="right" aria-label="属性">
-      <div class="right-head"><strong id="right-title">属性</strong><small id="right-sub">未选择</small></div>
+      <div class="right-head"><strong id="right-title">属性</strong><small id="right-sub">未选择</small><button id="inspector-toggle" type="button" aria-label="收起属性面板" aria-expanded="true" title="收起属性面板">⌄</button></div>
       <div class="right-body" id="right-body"></div>
       <div class="right-foot" id="right-foot" hidden>
         <button class="ghost" id="cancel-edit" type="button">取消</button>
@@ -77,6 +77,6 @@
     </aside>
   </div>
 </div>
-<script type="module" src="/static/editor.js?v=20261124-ui17"></script>
+<script type="module" src="/static/editor.js?v=20261129-ui30"></script>
 </body>
 </html>

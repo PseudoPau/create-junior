@@ -38,6 +38,9 @@ def test_export_binds_snapshot_and_retains_old_download(client, monkeypatch):
     first = client.post(url + '/exports', json={'expected_revision':1})
     assert first.status_code == 200
     result = first.json()
+    restored = client.get(url + '/exports/1')
+    assert restored.status_code == 200
+    assert restored.json()['package_snapshot']['revision'] == 1
     assert client.get(url).json()['revision'] == 1
     saved = client.get(result['download_url']).content
     with zipfile.ZipFile(io.BytesIO(saved)) as archive:
