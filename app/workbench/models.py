@@ -310,6 +310,33 @@ class ReviewState(Record):
     confirmations: dict[str, ReviewConfirmation] = Field(default_factory=dict)
 
 
+class PinSlotMechanism(Record):
+    """One planar closed loop: ground, driven hinge, follower hinge and pin in slot.
+
+    All hinge axes are parallel to X. Parts are authored in the open pose.
+    Motion is a separate projection, never baked into manufacturing geometry.
+    """
+    kind: Literal["planar_pin_slot"] = "planar_pin_slot"
+    name: str = Field(default="折叠与滑动机构", max_length=120)
+    ground_ids: list[str] = Field(min_length=1, max_length=48)
+    driver_ids: list[str] = Field(min_length=1, max_length=48)
+    follower_ids: list[str] = Field(min_length=1, max_length=48)
+    pin_ids: list[str] = Field(min_length=1, max_length=48)
+    drive_pivot_mm: tuple[float, float, float]
+    follower_pivot_mm: tuple[float, float, float]
+    pin_radius_mm: float = Field(gt=10, le=1000)
+    closed_angle_deg: float = Field(ge=-160, le=-10)
+    slot_limits_mm: tuple[float, float]
+    progress: float = Field(default=0, ge=0, le=1)
+    reference_note: str = Field(default="轴距与槽长待实物测量；仅验证运动关系。", max_length=2000)
+
+    @model_validator(mode="after")
+    def valid_loop(self):
+        from app.workbench.kinematics import validate_mechanism
+        validate_mechanism(self.model_dump())
+        return self
+
+
 class Project(Record):
     id: str = Field(default_factory=lambda: str(uuid4()))
     name: str = Field(default="我的木椅", min_length=1, max_length=120)
@@ -334,8 +361,20 @@ class Project(Record):
     materials: dict[str, Material] = Field(default_factory=dict)
     parts: list[Part] = Field(default_factory=list, max_length=100)
     joints: list[Joint] = Field(default_factory=list, max_length=200)
+    mechanism: PinSlotMechanism | None = None
     confirmed_revision: int | None = None
     acknowledged_limits: bool = False
+
+    @model_validator(mode="after")
+    def mechanism_parts(self):
+        if self.mechanism:
+            ids = [pid for group in (self.mechanism.ground_ids, self.mechanism.driver_ids,
+                   self.mechanism.follower_ids, self.mechanism.pin_ids) for pid in group]
+            if len(ids) != len(set(ids)) or set(ids) != {part.id for part in self.parts}:
+                raise ValueError("机构刚体必须不重复，并且覆盖全部零件")
+            if any(abs(part.rotation_deg[i]) > 1e-8 for part in self.parts for i in (1, 2)):
+                raise ValueError("平面机构当前只支持平行 X 轴的转动")
+        return self
 
     @field_validator("id")
     @classmethod
@@ -349,6 +388,12 @@ class CreateProject(Record):
 class UpdateProject(Record):
     expected_revision: int
     patch: dict
+
+class MotionDesignRequest(Record):
+    expected_revision: int = Field(ge=1)
+    seat_width_mm: float = Field(ge=300, le=480)
+    seat_depth_mm: float = Field(ge=300, le=420)
+    seat_height_mm: float = Field(ge=380, le=520)
 
 class ConfirmProject(Record):
     expected_revision: int
@@ -374,5 +419,5 @@ class Restore(Record):
 EDITABLE_FIELDS = {
     "name", "scope", "scope_reason", "evidence", "assumptions",
     "fabrication_mode", "scale", "requirements", "costing", "modules", "materials", "parts", "joints",
-    "preservation", "design_intent"
+    "preservation", "design_intent", "mechanism"
 }

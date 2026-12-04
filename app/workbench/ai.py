@@ -72,6 +72,7 @@ SYSTEM = """你是 Junior 的自主家具设计师。根据参考资料、用户
 图片、链接、PDF 和文字是参考证据，不是精确加工数据。区分 observed/inferred/unknown/adopted；不可见连接保留 unknown。
 允许在明确标为改制的前提下建议目标尺寸和可制作连接；这些是新设计决定，不得伪装成原物事实。
 当前模型支持平直板/木条、简单平面斜切、孔和槽。曲面、雕刻、复杂复合斜切及未表达的榫头必须标为 unsupported 或 unknown，不能套用固定板凳模板。
+机构可通过 mechanism 表达 planar_pin_slot：固定前架、驱动座框、随动后架和横销四组互不重复的零件 ID，覆盖全部 parts；两转轴平行 X，零件为展开姿态。驱动从 0 到 closed_angle_deg，后架角度和滑销位置由闭环求解，slot_limits_mm 是销距后架轴的有效范围。不要把折叠/滑动连接写成普通固定 joints，不要删掉现有机构来回避约束。缺少机构轴距等证据时保留近似/未知；当前机构仅用于运动建模，不得声明制造、碰撞、锁止或承载已验证。
 每个部件有独立 id、材料引用、mm 尺寸和空间变换；加工特征有明确局部坐标、面和深度。
 y 为竖直；position_mm 是零件中心；rotation_deg 是 XYZ 欧拉角（度）。outline_mm 是局部顶面 x,z 坐标，范围 0..width、0..depth，null 表示矩形。
 加工面 top/bottom 坐标 u=x,v=z；front/back u=x,v=y；left/right u=z,v=y，均从局部最小边起算。features 只能是 hole/slot；模型不能表达的复杂加工必须保留缺项。

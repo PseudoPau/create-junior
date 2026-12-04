@@ -248,6 +248,9 @@ def build_checks(project: Any) -> list[dict]:
     def add(code: str, message: str, ids: list[str] | None = None, severity: str = "blocker") -> None:
         checks.append({"code": code, "severity": severity, "message": message, "part_ids": ids or []})
 
+    if project.get("mechanism"):
+        add("mechanism_fabrication_unverified", "机构仅验证刚体运动闭环；碰撞、锁止、强度和公差尚未验证，不能生成制造交付包。")
+
     references = project.get("references", [])
     if not any(r.get("id") for r in references):
         add("reference_views_missing", "请添加参考图片、链接、图纸或说明。")

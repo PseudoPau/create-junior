@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import ValidationError
 from app.workbench.models import (
     Project, CreateProject, UpdateProject, ConfirmProject, AcceptProposal, Command, Restore,
-    EDITABLE_FIELDS, PreparationRequest, Reference, ReferenceInput, now
+    EDITABLE_FIELDS, PreparationRequest, Reference, ReferenceInput, MotionDesignRequest, now
 )
 from app.workbench.store import WorkbenchStore, RevisionConflict
 from app.workbench.runtime import StoreProxy
@@ -316,7 +316,7 @@ def ps2026_demo():
     from app.workbench.models import now
     root = Path(__file__).resolve().parents[2] / "examples"
     data = json.loads((root / "ps2026-reference-design.json").read_text(encoding="utf-8"))
-    data.update(id=str(uuid4()), name="IKEA PS 2026 · 参考重建", revision=1,
+    data.update(id=str(uuid4()), name="IKEA PS 2026 · 休闲椅参考重建", revision=1,
                 updated_at=now(), confirmed_revision=1, acknowledged_limits=True)
     project = Project.model_validate(data)
     with workbench_store.lock:
@@ -338,6 +338,38 @@ def studio_demo():
     from app.workbench.demo import studio_chair
     with workbench_store.lock:
         return workbench_store.save(studio_chair())
+
+
+@router.post("/demos/ps2026-folding", response_model=Project)
+def folding_demo():
+    from app.workbench.folding_chair import folding_chair
+    with workbench_store.lock:
+        return workbench_store.save(folding_chair())
+
+
+@router.get("/projects/{project_id}/motion")
+def motion(project_id: UUID, progress: float | None = Query(default=None, ge=0, le=1)):
+    from app.workbench.kinematics import project_pose
+    try:
+        return project_pose(load(project_id), progress)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.post("/projects/{project_id}/motion-design", response_model=Project)
+def motion_design(project_id: UUID, body: MotionDesignRequest):
+    from app.workbench.folding_chair import folding_chair
+    with workbench_store.lock:
+        previous = load(project_id)
+        if not previous.mechanism:
+            raise HTTPException(422, "当前项目没有机构；请从折叠椅案例开始")
+        generated = folding_chair(body.seat_width_mm, body.seat_depth_mm, body.seat_height_mm)
+        generated.mechanism.progress = previous.mechanism.progress
+        return change(project_id, body.expected_revision, {
+            "parts": [part.model_dump(mode="json") for part in generated.parts],
+            "materials": {key: value.model_dump(mode="json") for key, value in generated.materials.items()},
+            "mechanism": generated.mechanism.model_dump(mode="json"), "joints": [],
+        })
 
 
 @router.post("/projects/{project_id}/command")

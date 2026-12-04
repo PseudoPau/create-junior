@@ -2,6 +2,7 @@ import { WorkshopViewport } from './viewport.js?v=20261129-ui20';
 import { aiModeHref, readWorkspaceState, rememberEditorWorkspace } from './workspace-state.js?v=1';
 import { createSettingsPanel } from './settings-panel.js?v=1';
 import { workbenchFetch, publicDemo } from './workbench-client.js';
+import { mechanismPose } from './kinematics.js';
 
 const API = '/api/workbench';
 const $ = id => document.getElementById(id);
@@ -52,6 +53,104 @@ let redoStack = [];
 let jointViewMode = 'whole';
 let responsiveObserver = null;
 let partPreviewTicket = 0;
+let motionProgress = 0, motionMode = false, motionTimer = null;
+
+function applyMotion(value) {
+  if (!project?.mechanism || !viewport) return;
+  motionProgress = Math.max(0, Math.min(1, Number(value)));
+  const pose = mechanismPose(project, motionProgress);
+  viewport.load(pose.parts, { hardware: [], joints: [], materials: project.materials });
+  viewport.setTool('select');
+  const range = $('motion-progress'); if (range) range.value = String(motionProgress);
+  const status = $('motion-readout');
+  if (status) status.textContent = `${Math.round(motionProgress*100)}% · 座面 ${fmt(pose.angle)}° · 滑移 ${fmt(pose.travel)} mm`;
+  window.__editorMotion = pose;
+}
+
+function renderMotion() {
+  let panel = $('motion-controls');
+  if (!project.mechanism) { panel?.remove(); return; }
+  if (!panel) {
+    panel = el('section', { id: 'motion-controls', class: 'motion-controls', 'aria-label': '折叠与滑动控制' });
+    document.querySelector('.canvas').append(panel);
+    panel.append(
+      el('div', { class: 'motion-heading' }, el('b', {}, '折叠 / 滑动'), el('output', { id: 'motion-readout', 'aria-live': 'off' })),
+      el('input', { id: 'motion-progress', type: 'range', min: 0, max: 1, step: 0.005, value: motionProgress, 'aria-label': '折叠进度', oninput: e => { stopMotion(); applyMotion(e.target.value); } }),
+      el('div', { class: 'motion-actions' },
+        el('button', { type: 'button', onclick: () => { stopMotion(); applyMotion(0); } }, '展开'),
+        el('button', { type: 'button', onclick: () => { stopMotion(); applyMotion(1); } }, '收合'),
+        el('button', { type: 'button', id: 'motion-play', onclick: playMotion }, '播放'),
+        el('button', { type: 'button', onclick: () => { motionMode=true; proposal=null; checkData=null; docsData=null; cutData=null; renderRight(); } }, '编辑机构'),
+        el('button', { type: 'button', id: 'motion-save', onclick: saveMotion }, '保存姿态')),
+      el('small', {}, '公开资料近似重建 · 未验证碰撞、锁止与制造公差'));
+  }
+  // Geometry edits and version changes always receive the same mechanism projection.
+  if (!proposal) applyMotion(motionProgress);
+}
+
+function stopMotion(){
+  if(motionTimer) cancelAnimationFrame(motionTimer);
+  motionTimer=null; if($('motion-play')) $('motion-play').textContent='播放';
+}
+function playMotion(){
+  if(motionTimer){stopMotion();return;}
+  const start=performance.now(), initial=motionProgress, target=initial<0.5?1:0;
+  $('motion-play').textContent='暂停';
+  const frame=now=>{const t=Math.min(1,(now-start)/3500);applyMotion(initial+(target-initial)*t);if(t<1)motionTimer=requestAnimationFrame(frame);else stopMotion();};
+  motionTimer=requestAnimationFrame(frame);
+}
+async function saveMotion(){
+  stopMotion(); const button=$('motion-save'); button.disabled=true;
+  try {
+    const mechanism={...project.mechanism,progress:motionProgress};
+    project=await api('/projects/'+project.id,payload('PUT',{expected_revision:project.revision,patch:{mechanism}}));
+    render();
+  } catch(error){showRightError(error.message);} finally {button.disabled=false;}
+}
+function renderMechanism(){
+  $('right-body').classList.add('mechanism-inspector');
+  $('right-title').textContent='机构'; $('right-sub').textContent='两转轴 + 槽内滑销 · v'+project.revision;
+  const m=project.mechanism;
+  const angle=el('input',{type:'number',value:Math.round(m.closed_angle_deg*10000)/10000,min:-160,max:-10,step:'any','aria-label':'收合角度'});
+  const low=el('input',{type:'number',value:m.slot_limits_mm[0],min:1,max:2000,step:1,'aria-label':'导槽下限'});
+  const high=el('input',{type:'number',value:m.slot_limits_mm[1],min:1,max:2000,step:1,'aria-label':'导槽上限'});
+  const error=el('p',{class:'error',role:'status'});
+  const save=el('button',{type:'submit',class:'primary'},'保存机构参数');
+  const form=el('form',{class:'section',onsubmit:async event=>{
+    event.preventDefault(); stopMotion(); save.disabled=true; error.textContent='';
+    try {
+      const mechanism={...m,closed_angle_deg:Number(angle.value),slot_limits_mm:[Number(low.value),Number(high.value)],progress:motionProgress};
+      project=await api('/projects/'+project.id,payload('PUT',{expected_revision:project.revision,patch:{mechanism}}));
+      render();
+    }catch(exc){error.textContent=exc.message;}finally{save.disabled=false;}
+  }}, el('h3',{},'运动约束'),
+  el('label',{},'收合角度 / °',angle), el('label',{},'销距后架轴最小值 / mm',low),el('label',{},'销距后架轴最大值 / mm',high),save,error);
+  $('right-body').replaceChildren(
+    el('div',{class:'section'},el('h3',{},m.name),el('p',{},'拖动折叠进度：座面是驱动件，后架角度和滑销位置由闭环约束求解。相同定义会随项目保存、导出和恢复。')),
+    form,
+    el('div',{class:'section'},el('h3',{},'刚体与节点'),
+      el('p',{},`固定前架 ${m.ground_ids.length} 件 / 座框 ${m.driver_ids.length} 件 / 后架 ${m.follower_ids.length} 件 / 横销 ${m.pin_ids.length} 件`),
+      el('p',{},`座面转轴 Y/Z: ${m.drive_pivot_mm.slice(1).join(' / ')} mm；后架转轴 Y/Z: ${m.follower_pivot_mm.slice(1).join(' / ')} mm；座后销臂 ${m.pin_radius_mm} mm。`)),
+    referenceDesignForm(),
+    el('div',{class:'section'},el('h3',{},'参考与边界'),el('p',{},m.reference_note),
+      el('a',{href:'https://www.ikea.com/us/en/p/ikea-ps-2026-folding-chair-birch-blue-black-red-10617894/',target:'_blank',rel:'noopener'},'查看 IKEA 官方参考')));
+  $('right-foot').hidden=true;
+}
+
+function referenceDesignForm(){
+  const width=el('input',{type:'number',value:project.parts.find(p=>p.id==='seat')?.size_mm[0]||380,min:300,max:480,'aria-label':'机构座宽'});
+  const depth=el('input',{type:'number',value:project.parts.find(p=>p.id==='seat')?.size_mm[2]||350,min:300,max:420,'aria-label':'机构座深'});
+  const height=el('input',{type:'number',value:project.mechanism.drive_pivot_mm[1]+16,min:380,max:520,'aria-label':'机构座高'});
+  const status=el('p',{role:'status',class:'error'});
+  return el('form',{class:'section',onsubmit:async event=>{
+    event.preventDefault();stopMotion();const button=event.target.querySelector('button');button.disabled=true;
+    try{
+      const result=await api('/projects/'+project.id+'/motion-design',payload('POST',{expected_revision:project.revision,seat_width_mm:Number(width.value),seat_depth_mm:Number(depth.value),seat_height_mm:Number(height.value)}));
+      project=result;motionProgress=project.mechanism.progress;await refreshDerived();render();
+    }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  }},el('h3',{},'修改参考构造'),el('p',{},'按尺寸重新生成此三刚体构造，并保存为新版本。会重建该案例的板件与机构参数。'),
+  el('label',{},'座宽 / mm',width),el('label',{},'座深 / mm',depth),el('label',{},'座高 / mm',height),el('button',{type:'submit'},'更新构造并保存'),status);
+}
 
 async function api(path, options = {}) {
   const response = await workbenchFetch(API + path, options);
@@ -145,6 +244,8 @@ async function refreshDerived() {
 function initViewport() {
   viewport = new WorkshopViewport($('viewport'), {
     onSelect: (id, event) => {
+      motionMode = false;
+      if(project?.mechanism){stopMotion();applyMotion(0);}
       if (!id) { viewport?.clearInspection(); selectedId = null; selectedIds = new Set(); selectedKind = null; return render(); }
       pickPart(id, event);
     },
@@ -162,6 +263,8 @@ function initViewport() {
 
 async function openProject(id) {
   project = await api('/projects/' + encodeURIComponent(id));
+  stopMotion(); $('motion-controls')?.remove();
+  motionProgress=project.mechanism?.progress||0;motionMode=Boolean(project.mechanism);
   const projects = await api('/projects');
   $('project-picker').replaceChildren(el('option', { value: '' }, '新的设计'), ...projects.map(item => el('option', { value: item.id }, item.name)));
   $('project-picker').value = project.id;
@@ -229,6 +332,7 @@ function render() {
   renderTree();
   renderRight();
   updateTools();
+  renderMotion();
   $('undo-button').disabled = !undoStack.length;
   $('redo-button').disabled = !redoStack.length;
   rememberEditorWorkspace(project.id, { leftTab, selectedId, selectedIds: [...selectedIds], selectedKind, tool, jointViewMode });
@@ -597,6 +701,8 @@ function renderCut() {
 
 function renderRight() {
   const title = $('right-title'), sub = $('right-sub'), body = $('right-body'), foot = $('right-foot');
+  body.classList.remove('mechanism-inspector');
+  if(motionMode && project.mechanism && !cutData && !docsData && !checkData && !proposal) return renderMechanism();
   if (cutData) return renderCut();
   if (docsData) {
     title.textContent = '加工包'; sub.textContent = 'v' + project.revision;
@@ -606,8 +712,8 @@ function renderRight() {
       el('h3', {}, records.length ? '生成当前设计的新版本' : '生成当前设计'),
       el('p', {}, '以视口中的当前版本为准，一次固定板件、连接、PDF、清单和装配资料。'),
       el('button', { type: 'button', class: 'primary', onclick: generatePackage,
-        disabled: checks.some(check => check.key === 'collision' && check.status === 'fail') },
-        checks.some(check => check.key === 'collision' && check.status === 'fail') ? '先处理碰撞' : '以当前设计生成加工包'));
+        disabled: Boolean(project.mechanism) || checks.some(check => check.key === 'collision' && check.status === 'fail') },
+        project.mechanism ? '机构制造条件尚未验证' : checks.some(check => check.key === 'collision' && check.status === 'fail') ? '先处理碰撞' : '以当前设计生成加工包'));
     body.replaceChildren(
       ...(checks.length ? [el('div', { class: 'checks' }, ...checks.map(check => el('section', { class: 'experience-check ' + check.status },
         el('div', { class: 'experience-head' }, el('b', {}, check.label), el('span', {}, ({ pass: '通过', fail: '不通过', pending: '待补充 · 不阻塞' })[check.status] || '待补充')),
@@ -1144,6 +1250,7 @@ function previewDragTransform(part) {
 }
 
 function previewTransform(partId) {
+  if(project?.mechanism){motionMode=true;return renderRight();}
   const part = project.parts.find(item => item.id === partId);
   if (!part) return;
   const values = transformInputs();
@@ -1163,6 +1270,7 @@ function previewTransform(partId) {
 }
 
 async function previewPart(partId, fields, allowRedesign = false) {
+  if(project?.mechanism){motionMode=true;return renderRight();}
   const ticket = ++partPreviewTicket;
   const part = project.parts.find(item => item.id === partId);
   if (!part) return;
@@ -1443,6 +1551,7 @@ function renderAdvancedPanel() {
   $('right-foot').hidden = true;
 }
 function deleteSelectedParts() {
+  if(project?.mechanism){motionMode=true;renderRight();return;}
   if (!project) return;
   const ids = activeEditorIds();
   if (!ids.length) { showRightError('先选中要删除的部件。'); return; }
@@ -1457,6 +1566,11 @@ function deleteSelectedParts() {
   render();
 }
 function setTool(next) {
+  if(project?.mechanism && !['select','inspect'].includes(next)) {
+    stopMotion();motionMode=true;renderRight();
+    return showRightError('请通过“编辑机构”修改联动构造；自由移动会破坏转轴与导槽关系。');
+  }
+  if(next==='inspect' && project?.mechanism){stopMotion();motionMode=false;applyMotion(0);}
   tool = next;
   if (next === 'advanced') {
     viewport?.setTool('select');
@@ -1518,8 +1632,8 @@ $('warehouse-tab').addEventListener('click', showWarehouse);
 
 const requested = new URLSearchParams(location.search).get('project');
 if (requested) openProject(requested).catch(error => showEmpty(error.message));
-else if(new URLSearchParams(location.search).get('sample')==='studio-chair'){
-  api('/demos/studio-chair',{method:'POST'}).then(created=>{
+else if(['studio-chair','ps2026-folding'].includes(new URLSearchParams(location.search).get('sample'))){
+  api('/demos/'+new URLSearchParams(location.search).get('sample'),{method:'POST'}).then(created=>{
     history.replaceState({},'','/editor?'+new URLSearchParams({project:created.id}));
     return openProject(created.id);
   }).catch(error=>showEmpty(error.message));
