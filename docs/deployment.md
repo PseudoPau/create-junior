@@ -1,38 +1,50 @@
-# 公开体验与本地运行
+# 部署、验证与维护
 
-GitHub Pages 提供介绍、两种案例入口和同版源码 ZIP；完整体验由 Vercel 上的 FastAPI 应用提供。浏览器中的项目快照随操作发送到服务端的独立临时目录，同一套领域规则完成修改、检查和导出，返回后临时目录即删除。项目、仓库和身体数据保存在当前浏览器 IndexedDB；更换浏览器或清除站点数据不会保留这些资料。
+工作台：[junior-workbench.vercel.app](https://junior-workbench.vercel.app/)。展示页：[pseudopau.github.io/create-junior](https://pseudopau.github.io/create-junior/)。
 
-公开版只开放样例和确定性编辑，不接在线 AI、不提供 AI 配置和远程参考读取，也不读取本地项目或密钥。适己建议明确标为案例预设。线上 PDF 由当前版本的 SVG 图纸生成；本地版继续提供 Chromium 打印排版。
-
-## 构建工作台
+## 工作台：main → Vercel
 
 ```bash
 uv sync --extra dev --extra public
 npm ci
 npm run build
 uv run python scripts/prepare_release.py
+cd .release
+vercel deploy --prod --yes --archive=tgz
 ```
 
-`public/` 是压缩分块后的前端，`.release/` 是上传目录，只包含程序、案例、构建资源和公开部署配置。不要将项目根目录的 `.env`、`.data` 或个人资料上传到托管服务。使用 Vercel 免费计划，从 `.release/` 发布；无需 AI 密钥或付费数据库。`deployment/` 保存部署依赖和 HTTP 响应头配置。
+`public/` 和 `.release/` 均为忽略的构建产物。发布清单只包含应用、JSON 案例、前端和字体等运行资源，排除本地数据和配置，并检查本机密钥是否误入产物。不要从项目根目录直接上传全部文件。
 
-## 构建 Pages
+`deployment/vercel.json` 保留 `/editor` 静态入口、资源缓存和 CSP。允许由 `https://pseudopau.github.io` 嵌入工作台；其他来源的 iframe 会被浏览器拒绝。公开版不需要在线模型、付费数据库或本机秘密。
+
+## 展示页：gh-pages → GitHub Pages
+
+仓库 Settings → Pages 使用 **Deploy from a branch / gh-pages / (root)**。`main` 不发布 Pages，避免覆盖已确认的 Editorial 页面。
+
+在已有产品目录查看 `git status`、`git worktree list`，优先复用已有展示页 worktree。没有时创建独立目录，先确认目标目录不存在：
 
 ```bash
-JUNIOR_APP_URL=https://你的工作台域名 python scripts/build_pages.py
+git fetch origin
+git worktree add ../create-junior-editorial gh-pages
 ```
 
-输出在 `demo/out/`。路径全部相对，适用于 `/create-junior/` 项目站点；工作台通过 iframe 打开，也可独立打开。GitHub Pages 的发布源设为 GitHub Actions，`main` 推送触发 `.github/workflows/pages.yml`。工作台域名如改变，同时更新仓库变量 `JUNIOR_APP_URL`。
+在展示页目录修改 `index.html`、`media.css`、`page.js` 与 `media/`，本地预览后提交并推送 `gh-pages`。保留 `.nojekyll`。不要在工作台开发目录切换分支或丢弃未提交修改。
 
-源码 ZIP 使用明确目录清单，排除密钥、本机数据、依赖、构建缓存及个人决策/开发日志。在线页面提供的是源码运行方式；独立 macOS 安装包尚未发布。
+工作台能力变化需单独构建并发布 Vercel；展示页改文案或图版不需要重新部署工作台。页面中的实际体验依赖 Vercel 在线状态，截图只是入口海报。
 
 ## 验证
 
 ```bash
 uv run pytest -q
-# 使用隔离数据目录启动本地服务后：
-CREATE_JUNIOR_VERIFY_BASE=http://127.0.0.1:8031 uv run python scripts/verify_performance.py
-# 构建并启动 app.public:app 后：
-CREATE_JUNIOR_VERIFY_BASE=http://127.0.0.1:8032 uv run python scripts/verify_public_demo.py
+# 源码服务可用于本地工作台；公开版请先 npm run build
+uv run uvicorn app.public:app --host 127.0.0.1 --port 8032
+# 在另一个终端执行
+CREATE_JUNIOR_VERIFY_BASE=http://127.0.0.1:8032 uv run python scripts/verify_motion.py
+CREATE_JUNIOR_VERIFY_BASE=http://127.0.0.1:8032 CREATE_JUNIOR_BROWSER_CHANNEL=chrome uv run python scripts/verify_public_demo.py
 ```
 
-性能脚本检查静止时停止渲染、相同模型复用和选择反馈；公开版验证重点是部分采用、模式切换、编辑、刷新恢复与实际下载。发布完成后再从真实 Pages 页面走查 iframe、独立打开和源码 ZIP。
+机构脚本使用已安装的 Chrome；其他浏览器验收按脚本环境变量选择。`CREATE_JUNIOR_QA_DIR` 可指定截图与下载输出目录。发布后将验证地址换为真实工作台域名，并从真实 Pages 页面验收嵌入、移动布局与链接。
+
+## 历史资料
+
+[清理前归档分支](https://github.com/PseudoPau/create-junior/tree/codex/archive-before-release-cleanup-20261204)保留旧过程文档、旧页面和历史验收图片 / PDF / ZIP。新主分支不重复存放生成文件；源码、测试和必要案例继续维护。

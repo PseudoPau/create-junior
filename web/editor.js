@@ -69,7 +69,7 @@ function applyMotion(value) {
 
 function renderMotion() {
   let panel = $('motion-controls');
-  if (!project.mechanism) { panel?.remove(); return; }
+  if (!project.mechanism) { panel?.remove(); syncViewportOcclusion(); return; }
   if (!panel) {
     panel = el('section', { id: 'motion-controls', class: 'motion-controls', 'aria-label': '折叠与滑动控制' });
     document.querySelector('.canvas').append(panel);
@@ -86,6 +86,7 @@ function renderMotion() {
   }
   // Geometry edits and version changes always receive the same mechanism projection.
   if (!proposal) applyMotion(motionProgress);
+  syncViewportOcclusion();
 }
 
 function stopMotion(){
@@ -224,7 +225,7 @@ function viewportHardware() { return packageData?.hardware_instances || []; }
 
 function syncViewportOcclusion() {
   if (!viewport) return;
-  viewport.setBottomOcclusion(0);
+  viewport.setBottomOcclusion(project?.mechanism ? ($('motion-controls')?.offsetHeight || 150)+28 : 0);
 }
 
 async function refreshDerived() {
@@ -283,6 +284,7 @@ async function openProject(id) {
   hideEmpty();
   if (!viewport) initViewport();
   else {
+    viewport.setBottomOcclusion(0);
     viewport.load(project.parts, { fit: true, hardware: viewportHardware(), joints: project.joints, materials: project.materials });
     viewport.setHardwareVisible(false);
   }
@@ -546,6 +548,7 @@ function clearPreview() {
 }
 
 function pickPart(id, event = null) {
+  if(project?.mechanism){stopMotion();motionMode=false;applyMotion(0);}
   clearPreview();
   viewport?.clearInspection();
   viewport?.setHardwareVisible(false);

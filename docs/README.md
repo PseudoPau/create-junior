@@ -1,41 +1,9 @@
-# Create Junior 文档
+# 使用与维护文档
 
-这些 Markdown 是仓库内的产品与技术基线，和代码一起版本化。
+- [部署、验证与分支维护](deployment.md)
+- [当前架构](architecture.md)
+- [折叠 / 滑动机构及边界](mechanisms.md)
+- [本地会话协作](session-agent.md)
+- [旧 PS 2026 休闲椅参考与缺口](ps2026-reference.md)
 
-## 当前入口
-
-- [架构与扩展边界](architecture.md)：当前数据流、模块职责、已知限制和扩展时的约束。
-- [公开部署与本地运行](deployment.md)：Pages 入口、Vercel 公开案例、浏览器存储与同版源码构建。
-
-## 延伸资料
-
-- [会话 Agent 实施记录](session-agent-iteration.md)：本轮分工、已实现机制、实际验证与剩余边界。
-- [会话工具操作说明](session-agent.md)：领取任务、读取资料、检查修正、返回模型的命令与接口。
-
-- [交接稿 v2](design-handoff-v2.md)：历史流程和原型方案，保留当时上下文，不作为当前实现的唯一依据。
-- [产品 Brief](product-brief.md)：定位、核心规则和首版范围。
-- [产品设计](product-design.md)：页面结构、分工、状态与回退、验收。
-- [架构与 AI 边界](architecture.md)：模块职责、数据流、候选协议和自主性边界。
-- [路线图与交接项](roadmap.md)：各轮目标、完成条件和需要产品负责人决定的事项。
-
-## 统一用词
-
-| 用词 | 含义 | 不再使用 |
-|---|---|---|
-| 复原 / 适己 / 做法 / 出包 | 流程的四步 | 参考 / 尺寸 / 材料 / 资料；参考 / Module / 做法 |
-| 加工包 | 第三个页面和最终交付物 | 制作包、设计包 |
-| Module | 适己这一步里的个人身体数据与主要坐姿档案 | 作为步骤名 |
-| 原版基线 | 复原得到、后续修改都参照的那一版 | — |
-| 保型档案 | 一把椅子的特征、可调项及范围、边界 | — |
-| 座板前后长度 | 原型字段 `seat_depth_mm` 的实际含义 | 有效坐深（尚未定义） |
-
-## 记录与调研
-
-- [迭代说明](iterations.md)：各轮范围和验证记录。已完成的记录保留当时的用词。
-- [CHANGELOG](../CHANGELOG.md)：实际变化记录。
-- [2026-11-17 走查记录](walkthrough-2026-11-17.md)：原型基线的实际验证范围和产物。
-- [2026-11-24 开放体验评估](open-experience-review-2026-11-24.md)：样例主路径实际走查、开放交付断点与最小条件。
-- [2026-11-24 目标重写：Flatma 级编辑器 + 复原/适己工作流](target-flatma-parity-2026-11-24.md)：逆向 Flatma 的交互/模型范围、工作流映射与 P0–P3 边界。
-- [IKEA PS 2026 参考与缺口](ps2026-reference.md)：公开尺寸、16 页装配说明、五金计数，以及可执行加工包仍缺的板件尺寸。
-- [Flatma 对齐矩阵](research/flatma-parity.md)：从参考到制造资料的能力差距与分期。
-- [GitHub 高星 AI coding 调研](research/github-ai-vibecoding.md)：同类项目的问题、方案和体验启示。
+产品入口与快速开始见[根目录 README](../README.md)。过程材料请查看[清理前归档分支](https://github.com/PseudoPau/create-junior/tree/codex/archive-before-release-cleanup-20261204)或 Git 历史。

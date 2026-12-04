@@ -22,7 +22,7 @@ for folder in ("app", "examples", "public", "assets"):
         shutil.copy2(source, destination)
 for name in ("index.py", "requirements.txt", "vercel.json", ".python-version"):
     shutil.copy2(root / "deployment" / name, output / name)
-from build_pages import credential_values
+from release_safety import credential_values
 secrets = credential_values()
 for path in output.rglob('*'):
     if path.is_file() and '.vercel' not in path.relative_to(output).parts:

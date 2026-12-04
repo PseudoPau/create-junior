@@ -1,11 +1,9 @@
-# 设计样例
+# 运行案例
 
-首次体验请优先使用网页的“从案例开始”入口，它会创建独立项目，无需准备参考图片。
+优先从工作台页面的案例入口开始，每次会创建独立项目。
 
-`cafe-chair-manufacturing-proposal.json`、`cafe-chair-session-proposal.json` 和 `cafe-chair-hardware-proposal.json` 是开发过程中的结构化候选基线，展示部件、连接和加工特征。它们不等同于原物隐藏结构的测绘结果，也没有提供承载验证。
+- `cafe-chair-*.json`：CAFE CHAIR 的结构化候选与回归测试数据，包含部件、连接及加工特征。
+- `ps2026-reference-design.json`：PS 2026 **休闲椅**的近似重建，不是折叠椅。
+- 折叠椅由 `app/workbench/folding_chair.py` 按参数生成，机构协议与边界见 [机构说明](../docs/mechanisms.md)。
 
-`prepare_cafe_reference.py` 是历史走查辅助脚本，要求本机 `.data/cafe-chair-reference/` 已有合法取得的 front.webp、side.webp、back.webp。这些参考图片不随源码提供；脚本不会自动下载它们。
-
-`complete_cafe_manufacturing.py` 从既有 CAFE 设计生成加工候选，用于研究与复现。适用对象固定为该样例部件集，不是通用家具重建器。
-
-产品构思与当前能力见根目录 README，实际走查见 docs/walkthrough-2026-11-17.md。
+这些数据不代表隐藏结构的实物测绘或承载验证。历史辅助脚本与产物保留在归档分支。
