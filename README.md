@@ -1,36 +1,36 @@
-# Making Junior. — Editorial v0.1
+# Making Junior. — Editorial
 
-This branch contains the standalone project presentation. Product and engineering development stays on `main`.
+`gh-pages` 只维护项目展示页，`main` 维护完整工作台。
 
-## Publishing
+线上入口：https://pseudopau.github.io/create-junior/
 
-GitHub Pages publishes `gh-pages` from `/ (root)` at:
+GitHub Pages 发布源固定为 **Deploy from a branch → gh-pages → / (root)**。保留 `.nojekyll`。产品主分支不再包含旧 Pages 发布器，避免覆盖此页。
 
-https://pseudopau.github.io/create-junior/
+## 修改页面
 
-`index.html` contains the article, inline CSS, SVG plates and illustrative interactions. Keep `.nojekyll`. No build, backend or API key is required.
-
-## Editing safely
-
-Use a dedicated Git worktree for this branch; do not switch the product checkout away from `main`.
+优先使用已有的 `gh-pages` worktree；不要切换正在开发的产品目录，不要丢弃未提交修改。首次创建独立目录：
 
 ```sh
-# One-time setup, only if no gh-pages worktree already exists:
 git fetch origin
 git worktree add ../create-junior-editorial gh-pages
+```
 
-# Inside the Editorial worktree:
+在展示页目录中：
+
+```sh
 git pull --ff-only origin gh-pages
-# Edit index.html and preview it locally.
+# index.html：确认过的文章、图版与链接
+# media.css / page.js：图版样式与交互
+# media/：真实截图及来源说明
 python3 -m http.server 8041
-# Then verify desktop/mobile layout and interactions.
-git add index.html
+# 验收桌面 / 手机、章节锚点、番外、截图切换和真实工作台
+git add index.html media.css page.js media README.md
 git commit -m "docs: update Junior editorial page"
 git push origin gh-pages
 ```
 
-A push to `gh-pages` triggers the GitHub-managed Pages build. Check repository Settings → Pages and Actions → pages build and deployment. Keep Source set to **Deploy from a branch**, **gh-pages**, **/ (root)**.
+图 00 按需加载 https://junior-workbench.vercel.app 的真实公开工作台，默认打开 `editor?sample=ps2026-folding`。折叠、滑动、参数编辑和保存属于工作台能力；页面截图是入口海报，不伪装为在线 AI 结果。工作台源码修改后，需从 `main` 另行构建发布 Vercel。
 
-The previous `main` workflow at `.github/workflows/pages.yml` is disabled in repository Actions settings so it cannot overwrite this presentation. Do not re-enable it or run the product branch's `scripts/github_pages.py enable`, which configures a different publishing source.
+图 03.1 是 CAFE CHAIR 的实际流程截图；图 04.1 区分静态加工链路与新增折叠机构。截图来源与能力边界见 `media/README.md`。历史文档链接使用固定提交，避免主分支清理后失效。
 
-Preserve the confirmed five-chapter article and Editorial design for v0.1. Geometry and workflow controls are illustrative, not live AI or manufacturing validation. Do not commit local projects, credentials or private logs.
+保留确认过的五章正文与 Editorial 视觉系统。机构为公开资料近似重建，未验证碰撞、锁止、承载和制造公差，不得包装成实物制造结果。勿提交本机数据、密钥和私人笔记。
