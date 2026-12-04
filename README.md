@@ -4,14 +4,13 @@
 
 以家具为起点的物品再创作工作台：从参考形成方案，按身体与场景调整，在三维编辑器中检查，再准备图纸与清单。
 
-[项目介绍](https://pseudopau.github.io/create-junior/) · [在线工作台](https://junior-workbench.vercel.app/) · [折叠椅机构体验](https://junior-workbench.vercel.app/editor?sample=ps2026-folding) · [反馈](https://github.com/PseudoPau/create-junior/issues)
+[项目介绍](https://pseudopau.github.io/create-junior/) · [CAFE CHAIR · AI 工作台](https://junior-workbench.vercel.app/?sample=cafe-chair&ready=1) · [折叠椅机构体验](https://junior-workbench.vercel.app/editor?sample=ps2026-folding) · [反馈](https://github.com/PseudoPau/create-junior/issues)
 
 ## 可以体验什么
 
 - **CAFE CHAIR**：预置案例、适己建议、候选预览与采用、部件编辑、检查和 PDF / ZIP 加工资料。
 - **Studio Chair**：三维选择、旋转视角与部件编辑。
 - **IKEA PS 2026 折叠椅**：座面转动、后架转动和横销槽内滑动的联动；拖动折叠进度、播放、修改座宽 / 座深 / 座高、编辑运动限位、保存姿态与版本。
-- **PS 2026 休闲椅**：另一款产品的公开资料近似重建，与折叠椅案例独立。
 
 在线版使用预置案例与确定性规则，无需模型密钥；不会分析新参考或调用在线 AI。项目存于当前浏览器，清除站点数据会丢失项目，请通过设置导出备份。本地版可配置 AI 提出候选，经预览、检查与采用后才写入项目。
 

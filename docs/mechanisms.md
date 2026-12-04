@@ -1,6 +1,6 @@
 # 折叠与滑动机构
 
-[体验 IKEA PS 2026 折叠椅](https://junior-workbench.vercel.app/editor?sample=ps2026-folding)。案例基于 [IKEA 官方产品页](https://www.ikea.com/us/en/p/ikea-ps-2026-folding-chair-birch-blue-black-red-10617894/)与官方展开、收合、导槽细节照片近似重建，产品号 106.178.94。与原有 PS 2026 休闲椅案例分开。
+[体验 IKEA PS 2026 折叠椅](https://junior-workbench.vercel.app/editor?sample=ps2026-folding)。案例基于 [IKEA 官方产品页](https://www.ikea.com/us/en/p/ikea-ps-2026-folding-chair-birch-blue-black-red-10617894/)与官方展开、收合、导槽细节照片近似重建，产品号 106.178.94。
 
 ## 已支持
 

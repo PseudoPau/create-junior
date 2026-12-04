@@ -36,6 +36,11 @@ class Browser:
         return response["data"]
 
 
+def test_retired_easy_chair_case_is_not_available():
+    browser = Browser()
+    assert browser.call("/demos/ps2026", "POST")["status"] == 403
+
+
 def test_public_clients_cannot_see_each_others_projects_or_inventory():
     first, second = Browser(), Browser()
     project = first.cafe()

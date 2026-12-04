@@ -28,6 +28,25 @@ def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.set_default_timeout(60000)
+        page.goto(base + "/?sample=cafe-chair&ready=1")
+        page.get_by_role("button", name="预览尺寸修改", exact=True).wait_for()
+        assert page.locator('.workspace-mode-switch [aria-current="page"]').inner_text() == 'AI'
+        assert page.get_by_role("button", name="采用这版，进入适己", exact=True).count() == 0
+        from urllib.parse import parse_qs, urlsplit
+        ready_id = parse_qs(urlsplit(page.url).fragment)["project"][0]
+        quick_width = page.get_by_label("宽 · mm", exact=True)
+        edited_width = float(quick_width.input_value()) + 2
+        quick_width.fill(str(edited_width))
+        page.get_by_role("button", name="预览尺寸修改", exact=True).click()
+        page.wait_for_timeout(500)
+        if page.get_by_role("button", name="作为改款预览", exact=True).count():
+            page.get_by_role("button", name="作为改款预览", exact=True).click()
+        page.get_by_role("button", name="采用修改", exact=True).click()
+        wait_for_state(page, "document.getElementById('viewport').dataset.revision==='3'")
+        page.goto(base + "/#step=R4&project=" + ready_id)
+        page.get_by_role("button", name="预览尺寸修改", exact=True).wait_for()
+        assert float(page.get_by_label("宽 · mm", exact=True).input_value()) == edited_width
+        print("CAFE ready entry: AI mode → direct edit → preview/adopt → reload passed", flush=True)
         page.goto(base + "/?sample=cafe-chair")
         page.get_by_role("button", name="采用这版，进入适己", exact=True).click()
         page.get_by_role("button", name="查看示例适己建议", exact=True).click()

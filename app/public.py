@@ -42,7 +42,7 @@ READ_PATHS = re.compile(
     rf"(?:/projects|/profile|/context|/warehouse|{PROJECT_PATH}(?:/(?:motion|review|package|checks|inspection|baseline|proposal|versions|design-runs|exports(?:/[1-9][0-9]*(?:/(?:download|pdf))?)?|modules/[a-zA-Z0-9_.-]+/comparison))?)"
 )
 WRITE_PATHS = re.compile(
-    rf"(?:/projects|/projects/import|/demos/(?:cafe-chair|ps2026|ps2026-folding|studio-chair)|/warehouse(?:/{UUID_PATTERN})?|/context|"
+    rf"(?:/projects|/projects/import|/demos/(?:cafe-chair|ps2026-folding|studio-chair)|/warehouse(?:/{UUID_PATTERN})?|/context|"
     rf"{PROJECT_PATH}(?:/(?:motion-design|baseline|profile|confirm|interaction|restore/[1-9][0-9]*|demo-fit|exports|"
     rf"review/(?:start|confirm|prepare-production|accept-current)|review/boards/[a-zA-Z0-9_.-]+/edit-preview|"
     rf"proposal/(?:accept|dismiss)|proposal/{UUID_PATTERN}/redesign|"

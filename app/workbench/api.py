@@ -308,21 +308,6 @@ async def analyze(project_id: UUID, expected_revision: int | None = Body(default
     return proposal
 
 
-@router.post("/demos/ps2026")
-def ps2026_demo():
-    import json
-    from pathlib import Path
-    from uuid import uuid4
-    from app.workbench.models import now
-    root = Path(__file__).resolve().parents[2] / "examples"
-    data = json.loads((root / "ps2026-reference-design.json").read_text(encoding="utf-8"))
-    data.update(id=str(uuid4()), name="IKEA PS 2026 · 休闲椅参考重建", revision=1,
-                updated_at=now(), confirmed_revision=1, acknowledged_limits=True)
-    project = Project.model_validate(data)
-    with workbench_store.lock:
-        return workbench_store.save(project)
-
-
 @router.post("/demos/cafe-chair")
 def cafe_demo():
     from app.workbench.demo import cafe_candidate

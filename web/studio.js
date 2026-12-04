@@ -70,7 +70,7 @@ async function openProject(id,page=null){
 }
 async function ensureProject(){if(!state.project){state.project=await api('/projects',payload('POST',{name:'我的椅子'}));await refresh();await listProjects();}}
 async function loadDemo(){state.editText='';state.idea='';state.fitSelected=null;const result=await api('/demos/cafe-chair',{method:'POST'});state.project=result.project;state.proposal=result.proposal;state.run=null;state.exported=null;state.packageProject=null;await refresh();await listProjects();navigate('R4');}
-async function loadPs2026(){state.editText='';state.idea='';const project=await api('/demos/ps2026',{method:'POST'});await openProject(project.id,'R4');}
+async function loadEditableCafe(){await loadDemo();await acceptProposal();navigate('R4');}
 async function importModel(file){if(!file)return;if(file.size>2*1024*1024)throw new Error('模型文件最多 2 MB，请选择加工包中的 design.json。');const imported=await api('/projects/import',{method:'POST',headers:{'content-type':'application/json'},body:await file.text()});await listProjects();await openProject(imported.id,'R4');}
 async function startReference(){if(!state.idea.trim())throw new Error('写下想复原的椅子，或粘贴参考链接。');await ensureProject();state.project=await api(base()+'/references/item',payload('POST',{expected_revision:state.project.revision,kind:'note',name:'制作想法',text:state.idea.trim()}));state.idea='';await refresh();await startRun('reconstruct','根据这条想法复原椅子；保留可见比例和结构。','R4');}
 async function startRun(intent,text,returnPage,kind='design'){state.runReturn=returnPage;state.run=await api(base()+'/design-runs',payload('POST',{expected_revision:state.project.revision,intent,text,requested_result_kind:kind,client_request_id:crypto.randomUUID()}));state.proposal=null;state.previewOriginal=false;navigate(kind==='advice'?'F2':intent==='reconstruct'?'R2':'M4');schedulePoll();}
@@ -145,7 +145,7 @@ function heading(title,kicker=state.page.startsWith('F')?'适己':state.page.sta
 function references(){const grid=el('div',{class:'reference-grid'});for(const ref of state.project?.references||[]){const card=el('div',{class:'reference-card'+(ref.kind==='note'?' reference-note':'')});const local=API+base()+'/references/'+encodeURIComponent(ref.id);if(ref.kind==='image')card.append(el('img',{src:local,alt:ref.name,loading:'lazy'}));else if(ref.kind==='document')card.append(el('div',{class:'reference-file-icon'},'PDF'));if(ref.kind==='link')card.append(el('a',{href:ref.url,target:'_blank',rel:'noopener noreferrer'},ref.name||new URL(ref.url).hostname));else card.append(el('span',{},ref.name));if(ref.kind==='note')card.append(text(ref.text));grid.append(card);}return grid;}
 function components(){return detail('模型组成 · '+(shownProject()?.parts?.length||0)+' 件',el('div',{class:'components-list'},...(shownProject()?.parts||[]).map(part=>rawButton(part.name,()=>{state.selected=part.id;renderViewport();},{'aria-pressed':state.selected===part.id}))));}
 function checksDetail(checks=state.pkg?.checks||[]){return detail('检查结果与依据',el('div',{class:'check-detail'},...checks.map(c=>el('p',{class:c.severity==='blocker'?'blocker':''},c.message))));}
-function renderEntry(){heading('把喜欢的椅子，做成你的。');if(publicDemo){body.append(text('从案例走一遍复原、适己、编辑与加工包。这里使用预置结果；自己的参考和 AI 可以下载后在本地继续。'),button('从 CAFE CHAIR 开始',loadDemo,true),button('进阶：Studio Chair',()=>location.assign('/editor?sample=studio-chair')),button('PS 2026：折叠与滑动',()=>location.assign('/editor?sample=ps2026-folding')),button('旧案例：PS 2026 休闲椅',loadPs2026,false,{quiet:true}));if(state.projects.length)body.append(detail('继续当前浏览器的项目',...state.projects.map(p=>button(p.name,()=>openProject(p.id)))));return;}body.append(field('你的想法',state.idea,v=>state.idea=v,{multiline:true,placeholder:'写下这把椅子放在哪、谁坐、想改什么；可以直接贴链接。',maxlength:4000}));body.append(el('div',{class:'sample-entry'},el('h3',{},'从案例开始'),el('small',{},'CAFE CHAIR 现成样例；PS 2026 为参考重建。'),el('div',{class:'row'},button('打开 CAFE CHAIR',loadDemo),button('PS 2026 休闲椅',loadPs2026),button('PS 2026 折叠椅',()=>location.assign('/editor?sample=ps2026-folding')))));if(!state.project&&state.projects.length)body.append(detail('继续已有项目',el('div',{class:'project-list'},...state.projects.slice(0,8).map(p=>button(p.name,()=>openProject(p.id))))));const modelFile=el('input',{type:'file',accept:'.json,application/json',hidden:true,onChange:e=>action(()=>importModel(e.target.files[0]))});body.append(modelFile,button('打开已有模型文件',()=>modelFile.click(),false,{quiet:true}));footer(null,'开始复原',startReference);}
+function renderEntry(){heading('把喜欢的椅子，做成你的。');if(publicDemo){body.append(text('从案例走一遍复原、适己、编辑与加工包。这里使用预置结果；自己的参考和 AI 可以下载后在本地继续。'),button('从 CAFE CHAIR 开始',loadDemo,true),button('进阶：Studio Chair',()=>location.assign('/editor?sample=studio-chair')),button('PS 2026：折叠与滑动',()=>location.assign('/editor?sample=ps2026-folding')));if(state.projects.length)body.append(detail('继续当前浏览器的项目',...state.projects.map(p=>button(p.name,()=>openProject(p.id)))));return;}body.append(field('你的想法',state.idea,v=>state.idea=v,{multiline:true,placeholder:'写下这把椅子放在哪、谁坐、想改什么；可以直接贴链接。',maxlength:4000}));body.append(el('div',{class:'sample-entry'},el('h3',{},'从案例开始'),el('small',{},'CAFE CHAIR 改制样例；PS 2026 折叠椅机构。'),el('div',{class:'row'},button('打开 CAFE CHAIR',loadDemo),button('PS 2026 折叠椅',()=>location.assign('/editor?sample=ps2026-folding')))));if(!state.project&&state.projects.length)body.append(detail('继续已有项目',el('div',{class:'project-list'},...state.projects.slice(0,8).map(p=>button(p.name,()=>openProject(p.id))))));const modelFile=el('input',{type:'file',accept:'.json,application/json',hidden:true,onChange:e=>action(()=>importModel(e.target.files[0]))});body.append(modelFile,button('打开已有模型文件',()=>modelFile.click(),false,{quiet:true}));footer(null,'开始复原',startReference);}
 function renderWaiting(){const run=state.run;if(!run){heading('任务尚未开始');body.append(text('你的设计仍在，重新提交后继续。'));footer(state.project?.parts?.length?'M9':'R1','重新提交',retryRun);return;}
   const advice=run.requested_result_kind==='advice',failed=['failed','interrupted','stale','cancelled','dismissed'].includes(run.status);heading(run.status==='needs_input'?'还需要这一项信息':failed?'这次处理没有完成':advice?'正在为你考虑尺寸':'正在处理这把椅子');
   if(run.status==='needs_input'){body.append(text(run.question||run.stage),field('补充说明',state.answer,v=>state.answer=v,{multiline:true,placeholder:'补充这一项即可继续'}));footer(null,'提交并继续',answerRun);body.append(button('取消这次处理',cancelRun,false,{quiet:true}));return;}
@@ -161,8 +161,20 @@ function renderRestore(){
   if(preview)body.append(el('div',{class:'preview-switch'},rawButton('原参考版本',()=>{state.previewOriginal=true;render();},{'aria-pressed':state.previewOriginal}),rawButton('AI 复原结果',()=>{state.previewOriginal=false;render();},{'aria-pressed':!state.previewOriginal})),text('先确认整体形状和结构；尺寸与做法可以进入编辑器后继续修改。'));
   if(state.editorReturn&&state.editorTargets.length)body.append(notice('来自编辑器',editorTargetLabel()+' 的 AI 调整正在预览。'));
   body.append(button(preview?'哪里还不像':'让 AI 调整当前设计',()=>navigate('R5'),false,{quiet:true}));
+  if(!preview)renderQuickBoardEdit();
   if(state.editorReturn)footer(null,preview?'采用并返回编辑器':'返回编辑器',preview?acceptAndReturnEditor:openEditor);
   else footer('R1',preview?'采用这版，进入适己':'进入适己',beginFit);
+}
+function renderQuickBoardEdit(){
+  const groups=boardGroups();if(!groups.length)return;
+  let index=state.selected?groups.findIndex(g=>g.part_ids.includes(state.selected)):groups.findIndex(g=>g.part_ids.includes('seat'));
+  if(index<0)index=0;
+  const group=groups[index],draft={length_mm:group.dimensions.length_mm,width_mm:group.dimensions.width_mm,thickness_mm:group.dimensions.thickness_mm,material_id:group.material_id};
+  body.append(el('section',{class:'quick-board-edit'},el('h3',{},'直接修改'),
+    el('label',{class:'field'},'部件',el('select',{'aria-label':'直接编辑部件',value:String(index),onChange:event=>{state.selected=groups[Number(event.target.value)].part_ids[0];render();}},...groups.map((g,i)=>el('option',{value:String(i),selected:i===index},g.name)))),
+    el('div',{class:'form-grid'},...['length','width','thickness'].map((key,i)=>field(['长','宽','厚'][i]+' · mm',draft[key+'_mm'],v=>draft[key+'_mm']=v,{numeric:true}))),
+    button('预览尺寸修改',async()=>{state.boardIndex=index;state.editKind='board';state.methodDraft=draft;await previewMethod();}),
+    text('修改先预览，采用后保存为新版本。')));
 }
 function renderRestoreEdit(){
   heading(state.editorReturn?'让 AI 调整当前设计':'哪里还不像？','复原');
@@ -609,7 +621,7 @@ async function boot(){initializeViewport();$('new-project').addEventListener('cl
     const [ai,profile]=await Promise.all([api('/ai/status'),api('/profile')]);
     state.ai=ai;state.savedProfile=profile;await listProjects();
     const search=new URLSearchParams(location.search);
-    if(search.get('sample')==='cafe-chair'){history.replaceState({},'','/');await loadDemo();return;}
+    if(search.get('sample')==='cafe-chair'){const editable=search.get('ready')==='1';history.replaceState({},'','/');await (editable?loadEditableCafe():loadDemo());return;}
     const params=new URLSearchParams(location.hash.slice(1)),fresh=search.get('new')==='1',id=fresh?null:params.get('project')||localStorage.getItem('junior-studio-last');
     if(fresh)history.replaceState({},'','/');
     state.editorReturn=params.get('source')==='editor';state.editorTargets=(params.get('target')||'').split(',').filter(Boolean);
