@@ -3,6 +3,7 @@
   "framework": "fastapi",
   "regions": ["hkg1"],
   "functions": {"index.py": {"maxDuration": 60}},
+  "rewrites": [{"source": "/editor", "destination": "/editor.html"}],
   "headers": [
     {"source": "/static/(.*)", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]},
     {"source": "/(.*)", "headers": [

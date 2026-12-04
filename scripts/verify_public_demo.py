@@ -2,8 +2,20 @@
 from pathlib import Path
 import os
 import json
+import time
 
 from playwright.sync_api import sync_playwright
+
+
+def wait_for_state(page, expression):
+    # Poll through the browser protocol; wait_for_function uses eval, blocked by
+    # the production Content Security Policy.
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if page.evaluate(expression):
+            return
+        page.wait_for_timeout(100)
+    raise TimeoutError(f"Page state did not become ready: {expression}")
 
 
 def main():
@@ -27,7 +39,7 @@ def main():
         page.get_by_role("button", name="预览 1 项调整", exact=True).click()
         page.get_by_role("button", name="采用 1 项", exact=True).click()
         page.get_by_role("button", name="进入编辑器", exact=False).click()
-        page.wait_for_function("window.__editorViewport?.meshes.length===6")
+        wait_for_state(page, "window.__editorViewport?.meshes.length===6")
         project_url = page.url
         page.locator("#tree .row").filter(has_text="座板").first.click()
         page.wait_for_selector("#right-body .property-input[data-axis]")
@@ -35,13 +47,13 @@ def main():
         before = dimension.input_value()
         dimension.fill(str(float(before) + 5))
         dimension.press("Enter")
-        page.wait_for_function("['预览修改','需要决定'].includes(document.getElementById('right-title')?.textContent)")
+        wait_for_state(page, "['预览修改','需要决定'].includes(document.getElementById('right-title')?.textContent)")
         if page.locator("#right-title").inner_text() == "需要决定":
             page.get_by_role("button", name="作为改款预览", exact=True).click()
         page.get_by_role("button", name="取消", exact=True).click()
         page.wait_for_timeout(250)
         page.reload()
-        page.wait_for_function("window.__editorViewport?.meshes.length===6")
+        wait_for_state(page, "window.__editorViewport?.meshes.length===6")
         page.locator("#tree .row").filter(has_text="座板").first.click()
         assert float(page.locator("#right-body .property-input[data-axis]").first.input_value()) == float(before)
         page.get_by_role("button", name="生成加工包", exact=True).click()
@@ -58,7 +70,7 @@ def main():
         print("CAFE: sample → partial fit → editor → preview/cancel → reload → PDF/ZIP passed", flush=True)
 
         page.goto(base + "/editor?sample=studio-chair")
-        page.wait_for_function("window.__editorViewport?.meshes.length===17")
+        wait_for_state(page, "window.__editorViewport?.meshes.length===17")
         page.screenshot(path=str(output / "studio-chair-editor.png"))
         page.get_by_role("button", name="生成加工包", exact=True).click()
         page.get_by_role("button", name="以当前设计生成加工包", exact=True).click()
@@ -67,7 +79,7 @@ def main():
             page.get_by_role("link", name="PDF", exact=True).first.click()
         download.value.save_as(output / "studio-online.pdf")
         page.reload()
-        page.wait_for_function("window.__editorViewport?.meshes.length===17")
+        wait_for_state(page, "window.__editorViewport?.meshes.length===17")
         page.locator("#mode-ai").click()
         page.wait_for_selector("#step-body")
         assert "找不到" not in page.locator("#step-error").inner_text()
