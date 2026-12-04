@@ -3,10 +3,10 @@
   const cases = {
     folding: {url: 'https://junior-workbench.vercel.app/editor?sample=ps2026-folding', image: './media/folding-open.webp', label: 'PS 2026 / HINGE & PIN–SLOT', alt: '实际工作台中的 PS 2026 折叠椅，含折叠与滑动控制', instructions: '拖动折叠进度，观察座面、后架与滑销联动；可改尺寸、编辑限位并保存姿态。'},
     studio: {url: 'https://junior-workbench.vercel.app/editor?sample=studio-chair', image: './media/studio-editor.webp', label: 'STUDIO CHAIR / EDITABLE SAMPLE', alt: '已部署的 Junior 编辑器，显示 Studio Chair 的 17 个真实部件与连接', instructions: '旋转模型，选中部件，再用“移动”工具拖动坐标轴，预览位置变化。'},
-    cafe: {url: 'https://junior-workbench.vercel.app/?sample=cafe-chair', image: './media/cafe-reference.webp', label: 'CAFE CHAIR / PRESET WORKFLOW', alt: '公开版 CAFE CHAIR 预置案例的真实复原待采用界面', instructions: '采用案例后，查看示例适己建议、预览变化，再进入编辑器或准备加工包。'}
+    cafe: {url: 'https://junior-workbench.vercel.app/?sample=cafe-chair&ready=1', image: './media/cafe-ready.webp', label: 'CAFE CHAIR / MAKE IT YOURS', alt: 'CAFE CHAIR 已载入 AI 工作台，可以直接修改部件尺寸', instructions: '从已载入的 CAFE CHAIR 开始。在 AI 模式下直接改部件尺寸，预览后采用，也可继续适己或进入编辑器。'}
   };
-  let selectedCase = 'folding';
-  const statusLabel = () => ({folding:'PS 2026 · 真实折叠 / 滑动机构',studio:'Studio Chair · 真实编辑器',cafe:'CAFE CHAIR · 预置案例流程'})[selectedCase];
+  let selectedCase = 'cafe';
+  const statusLabel = () => ({folding:'PS 2026 · 真实折叠 / 滑动机构',studio:'Studio Chair · 真实编辑器',cafe:'CAFE CHAIR · AI 模式 / 可直接修改'})[selectedCase];
   let frame = null;
   function selectCase(key) {
     if (!cases[key]) return;
