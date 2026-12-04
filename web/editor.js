@@ -1,6 +1,7 @@
 import { WorkshopViewport } from './viewport.js?v=20261129-ui20';
 import { aiModeHref, readWorkspaceState, rememberEditorWorkspace } from './workspace-state.js?v=1';
 import { createSettingsPanel } from './settings-panel.js?v=1';
+import { workbenchFetch, publicDemo } from './workbench-client.js';
 
 const API = '/api/workbench';
 const $ = id => document.getElementById(id);
@@ -53,7 +54,7 @@ let responsiveObserver = null;
 let partPreviewTicket = 0;
 
 async function api(path, options = {}) {
-  const response = await fetch(API + path, options);
+  const response = await workbenchFetch(API + path, options);
   let data;
   try { data = await response.json(); } catch { throw new Error('无法读取服务结果。'); }
   if (!response.ok) {
@@ -214,7 +215,7 @@ async function openSample() {
 function render() {
   if (!project) return;
   $('project-picker').value = project.id;
-  $('save-status').textContent = dirty ? '有未采用修改 · v' + project.revision : '已保存本机 · v' + project.revision;
+  $('save-status').textContent = dirty ? '有未采用修改 · v' + project.revision : (publicDemo ? '已保存在浏览器 · v' : '已保存本机 · v') + project.revision;
   $('left-revision').textContent = project.revision;
   const aiTargets = selectedIds.size ? [...selectedIds] : selectedId ? [selectedId] : [];
   const aiParams = new URLSearchParams({ step: 'R5', project: project.id, source: 'editor' });
@@ -1517,4 +1518,10 @@ $('warehouse-tab').addEventListener('click', showWarehouse);
 
 const requested = new URLSearchParams(location.search).get('project');
 if (requested) openProject(requested).catch(error => showEmpty(error.message));
+else if(new URLSearchParams(location.search).get('sample')==='studio-chair'){
+  api('/demos/studio-chair',{method:'POST'}).then(created=>{
+    history.replaceState({},'','/editor?'+new URLSearchParams({project:created.id}));
+    return openProject(created.id);
+  }).catch(error=>showEmpty(error.message));
+}
 else showEmpty();

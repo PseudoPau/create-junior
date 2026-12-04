@@ -178,7 +178,8 @@ def compare_fit(project: Project, module: Module, baseline: Project | None, *, c
         if suggestion is not None and (canonical or item['current_value'] is not None):
             value = suggestion.value + suggestion_offset
             item['suggested_value'] = value
-            item['reason'] = suggestion.reason + '（AI 根据当前身体数据提出，尚非舒适性验证。）'
+            item['reason'] = suggestion.reason + ('（案例预设，尚非舒适性验证。）' if suggestion.source == 'demo'
+                                                 else '（AI 根据当前身体数据提出，尚非舒适性验证。）')
             if item['current_value'] is None:
                 item['reason'] += '当前尺寸无法明确测量，不能核对或应用此建议。'
             elif isclose(value, item['current_value'], abs_tol=.01):

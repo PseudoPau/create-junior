@@ -1,0 +1,11 @@
+{
+  "name": "create-junior-release",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "build:pages": "python3 scripts/build_pages.py"
+  },
+  "devDependencies": {"esbuild": "0.27.0"},
+  "engines": {"node": ">=22"}
+}

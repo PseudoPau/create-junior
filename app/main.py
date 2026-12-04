@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from app.workbench.api import router as workbench_router
 from app.workbench.exports import router as export_router
@@ -20,6 +21,7 @@ app = FastAPI(
     version="0.2.0",
     description="A local-first furniture recreation and DIY customization workbench.",
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 web_root = Path(__file__).resolve().parents[1] / "web"
 app.mount("/static", StaticFiles(directory=web_root), name="static")
 

@@ -7,17 +7,24 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 from uuid import uuid4
 
 from app.workbench.models import now
+from app.workbench.paths import data_dir
+from app.workbench.runtime import request_data
 
-PATH = Path(__file__).resolve().parents[2] / ".data" / "warehouse.json"
+PATH = data_dir() / "warehouse.json"
+
+
+def warehouse_path():
+    root = request_data.get()
+    return root / "warehouse.json" if root is not None else PATH
 
 
 def _read() -> list[dict]:
+    path = warehouse_path()
     try:
-        data = json.loads(PATH.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return []
     return data if isinstance(data, list) else []
@@ -25,6 +32,15 @@ def _read() -> list[dict]:
 
 def list_items() -> list[dict]:
     return _read()
+
+
+def _write(items):
+    path = warehouse_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.chmod(0o600)
+    temporary.replace(path)
 
 
 def add_item(payload: dict) -> dict:
@@ -67,11 +83,7 @@ def add_item(payload: dict) -> dict:
                      "color": color or "#bda77f", "stock_dimensions_mm": stock})
     items = _read()
     items.append(item)
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary = PATH.with_suffix(".tmp")
-    temporary.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.chmod(0o600)
-    temporary.replace(PATH)
+    _write(items)
     return item
 
 
@@ -91,19 +103,11 @@ def set_quantity(item_id: str, quantity: int) -> list[dict]:
         items = [entry for entry in items if entry.get("id") != item_id]
     else:
         item["quantity"] = quantity
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary = PATH.with_suffix(".tmp")
-    temporary.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.chmod(0o600)
-    temporary.replace(PATH)
+    _write(items)
     return items
 
 
 def delete_item(item_id: str) -> list[dict]:
     items = [item for item in _read() if item.get("id") != item_id]
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary = PATH.with_suffix(".tmp")
-    temporary.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.chmod(0o600)
-    temporary.replace(PATH)
+    _write(items)
     return items

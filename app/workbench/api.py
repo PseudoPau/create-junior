@@ -14,6 +14,7 @@ from app.workbench.models import (
     EDITABLE_FIELDS, PreparationRequest, Reference, ReferenceInput, now
 )
 from app.workbench.store import WorkbenchStore, RevisionConflict
+from app.workbench.runtime import StoreProxy
 from app.workbench.ai import CONFIG_PATH, load_saved_config, propose, image_type, save_ai_config, test_ai_connection
 from app.workbench.reference_links import read_reference_link, ReferenceReadError
 from app.workbench.proposals import ImportProposal, build_proposal
@@ -24,7 +25,7 @@ from app.workbench.inspection import inspection_projection
 from app.workbench.experience_checks import experience_checks
 
 router = APIRouter(prefix="/api/workbench")
-workbench_store = WorkbenchStore()
+workbench_store = StoreProxy(WorkbenchStore())
 
 def load(project_id: UUID) -> Project:
     try:
@@ -330,6 +331,13 @@ def cafe_demo():
         proposal = cafe_candidate(project)
         workbench_store.save_proposal(project.id, proposal)
         return {"project": project, "proposal": proposal}
+
+
+@router.post("/demos/studio-chair")
+def studio_demo():
+    from app.workbench.demo import studio_chair
+    with workbench_store.lock:
+        return workbench_store.save(studio_chair())
 
 
 @router.post("/projects/{project_id}/command")

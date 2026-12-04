@@ -39,7 +39,28 @@ export class WorkshopViewport {
     this.jointIndexLayer=document.createElement('div');this.jointIndexLayer.className='model-joint-index';element.append(this.jointIndexLayer);
     this.dimensionLines=new THREE.Group();this.scene.add(this.dimensionLines);
     this.refreshTheme();this.themeObserver=new MutationObserver(()=>this.refreshTheme());this.themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class','style','data-theme']});this.themeMedia=window.matchMedia('(prefers-color-scheme: dark)');this.themeListener=()=>this.refreshTheme();this.themeMedia.addEventListener('change',this.themeListener);
-    this.renderer.setAnimationLoop(time => {if(!this.element.isConnected)return; this.updateCameraMotion(time); this.controls.update(); this.updateAssemblyLabels();this.updateDimensionLabels();this.updateJointIndex(); this.renderer.render(this.scene, this.camera); });
+    this.renderFrame = time => {
+      this.frameRequest = null;
+      if(this.disposed || document.hidden || !this.element.isConnected || !this.element.clientWidth || !this.element.clientHeight)return;
+      this.updateCameraMotion(time);
+      this.controls.update();
+      this.updateAssemblyLabels();this.updateDimensionLabels();this.updateJointIndex();
+      this.renderer.render(this.scene, this.camera);
+      if(this.cameraMotion)this.requestRender();
+    };
+    this.controls.addEventListener('change', () => this.requestRender());
+    this.transform.addEventListener('change', () => this.requestRender());
+    this.visibilityListener = () => {
+      if(document.hidden){cancelAnimationFrame(this.frameRequest);this.frameRequest=null;}
+      else this.requestRender();
+    };
+    document.addEventListener('visibilitychange',this.visibilityListener);
+    this.renderer.domElement.addEventListener('webglcontextrestored',()=>this.requestRender());
+    this.requestRender();
+  }
+  requestRender(){
+    if(this.disposed || document.hidden || this.frameRequest!=null)return;
+    this.frameRequest=requestAnimationFrame(time=>this.renderFrame(time));
   }
   captureView(){return {position:this.camera.position.toArray(),target:this.controls.target.toArray()};}
   refreshTheme(){
@@ -51,6 +72,7 @@ export class WorkshopViewport {
   restoreView(view){if(view)this.moveCamera(new THREE.Vector3(...view.target),new THREE.Vector3(...view.position));}
   highlightParts(ids){this.hoveredId=null;this.highlightIds=new Set(ids);this.applyAppearance();}
   setDimensions(items){
+    this.requestRender();
     this.dimensionLayer.replaceChildren();this.dimensionLabels=[];this.release(this.dimensionLines);this.dimensionLines.clear();
     for(const item of items){
       const points=(item.points||[item.start,item.end]).filter(Boolean).map(point=>new THREE.Vector3(...point));if(!points.length)continue;
@@ -75,7 +97,7 @@ export class WorkshopViewport {
     const width=this.element.clientWidth,height=this.element.clientHeight;this.camera.updateMatrixWorld();
     for(const {label,point} of this.dimensionLabels||[]){const p=point.clone().project(this.camera),x=(p.x+1)*width/2,y=(-p.y+1)*height/2;label.hidden=p.z>1||p.z< -1||x<0||x>width||y<0||y>height;label.style.left=Math.min(width-64,Math.max(64,x))+'px';label.style.top=Math.min(height-35,Math.max(35,y))+'px';}
   }
-  resize() { const width = this.element.clientWidth, height = this.element.clientHeight; if (!width || !height) return; this.renderer.setSize(width, height); this.updateProjection(); }
+  resize() { const width = this.element.clientWidth, height = this.element.clientHeight; if (!width || !height) return; this.renderer.setSize(width, height); this.updateProjection(); this.requestRender(); }
   setBottomOcclusion(pixels=0) {
     const inset=Math.max(0,pixels);
     if(Math.abs((this.bottomOcclusion||0)-inset)<1)return;
@@ -152,20 +174,33 @@ export class WorkshopViewport {
     }
   }
   load(parts, { fit = false, hardware, joints, materials } = {}) {
-    const wasEmpty = !this.parts.length; this.transform.detach(); this.release(this.group); this.group.clear(); this.meshes = []; this.parts = copy(parts || []);
-    this.release(this.hardwareGroup); this.hardwareGroup.clear(); this.hardwareObjects = [];
+    const wasEmpty = !this.parts.length, previousMeshes=new Map(this.meshes.map(mesh=>[mesh.userData.partId,mesh]));
+    this.transform.detach(); this.meshes = []; this.parts = copy(parts || []);
     this.hardwareData = copy(hardware === undefined ? (this.parts.length ? this.hardwareData : []) : hardware);
     if(joints!==undefined)this.joints=copy(joints||[]);
     if(materials!==undefined)this.materials=copy(materials||{});
     const validParts=new Set(this.parts.map(part=>part.id));this.hiddenIds=new Set([...this.hiddenIds].filter(id=>validParts.has(id)));this.highlightIds=new Set([...this.highlightIds].filter(id=>validParts.has(id)));
-    for (const instance of this.hardwareData) { if (!this.parts.some(part => part.id === instance.part_id)) continue; const object = hardwareObject(instance); if (object) { this.hardwareGroup.add(object); this.hardwareObjects.push(object); } }
+    const hardwareKey=JSON.stringify([this.hardwareData,[...validParts].sort()]);
+    if(hardwareKey!==this.hardwareKey){
+      this.release(this.hardwareGroup);this.hardwareGroup.clear();this.hardwareObjects=[];
+      for (const instance of this.hardwareData) { if (!validParts.has(instance.part_id)) continue; const object = hardwareObject(instance); if (object) { this.hardwareGroup.add(object); this.hardwareObjects.push(object); } }
+      this.hardwareKey=hardwareKey;
+    }
     for (const part of this.parts) {
       const requested=this.materials?.[part.material_id]?.properties?.color;
       const baseColor=typeof requested==='string'&&/^#[0-9a-f]{6}$/i.test(requested)?requested:'#c7b48d';
-      const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness:.86, metalness:0 });
-      const mesh = new THREE.Mesh(this.geometry(part),material); mesh.position.fromArray(part.position_mm); mesh.rotation.set(...part.rotation_deg.map(degrees)); mesh.userData.partId = part.id; mesh.userData.baseColor=baseColor; mesh.visible = !this.hiddenIds.has(part.id);
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25),new THREE.LineBasicMaterial({color:0x9c886c,transparent:true,opacity:.5})); edges.userData.edge=true; mesh.add(edges); this.addFeatures(mesh,part); this.group.add(mesh); this.meshes.push(mesh);
+      const geometryKey=JSON.stringify([part.size_mm,part.outline_mm,part.plane_cuts,part.features]);
+      let mesh=previousMeshes.get(part.id);
+      if(mesh&&mesh.userData.geometryKey!==geometryKey){this.release(mesh);this.group.remove(mesh);mesh=null;}
+      previousMeshes.delete(part.id);
+      if(!mesh){
+        const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness:.86, metalness:0 });
+        mesh = new THREE.Mesh(this.geometry(part),material);mesh.userData.partId=part.id;mesh.userData.geometryKey=geometryKey;
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25),new THREE.LineBasicMaterial({color:0x9c886c,transparent:true,opacity:.5})); edges.userData.edge=true; mesh.add(edges); this.addFeatures(mesh,part); this.group.add(mesh);
+      }
+      mesh.position.fromArray(part.position_mm);mesh.rotation.set(...part.rotation_deg.map(degrees));mesh.scale.set(1,1,1);mesh.userData.baseColor=baseColor;mesh.visible=!this.hiddenIds.has(part.id);this.meshes.push(mesh);
     }
+    for(const mesh of previousMeshes.values()){this.release(mesh);this.group.remove(mesh);}
     if (!this.parts.some(part => part.id === this.selectedId)) this.selectedId = null;
     if (this.inspection) {
       this.inspection.partIds = new Set([...this.inspection.partIds].filter(id => this.parts.some(part => part.id === id)));
@@ -179,7 +214,7 @@ export class WorkshopViewport {
   setTool(mode) { if (['measure','translate','rotate','scale','mirror'].includes(mode)) this.clearInspection(); if (mode === 'mirror') { this.mirrorSelected(); return; } this.mode = mode; if(mode!=='select')this.clearHoverPart(); this.attachTransform(); this.clearMeasurement(); this.renderer.domElement.style.cursor = mode === 'measure' ? 'crosshair' : 'default'; }
   setVisible(id, visible) { visible ? this.hiddenIds.delete(id) : this.hiddenIds.add(id); const mesh = this.meshes.find(item => item.userData.partId === id); if (mesh) mesh.visible = visible; this.updateHardwareLayout(); this.attachTransform(); }
   partAt(event){const rect=this.renderer.domElement.getBoundingClientRect();if(!rect.width||!rect.height)return null;this.pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);this.scene.updateMatrixWorld(true);this.raycaster.setFromCamera(this.pointer,this.camera);return this.raycaster.intersectObjects(this.meshes.filter(mesh=>mesh.visible),false)[0]||null;}
-  handlePointerMove(event){if(this.mode==='measure')this.hoverMeasure(event);else this.hoverPart(event);}
+  handlePointerMove(event){if(this.mode==='measure'){this.hoverMeasure(event);this.requestRender();}else this.hoverPart(event);}
   hoverPart(event){
     if(this.mode!=='select'||event.buttons||this.draggingTransform)return;
     const id=this.partAt(event)?.object.userData.partId||null;
@@ -212,7 +247,7 @@ export class WorkshopViewport {
     }
     this.setSelection(hit?.object.userData.partId || null,true,event);
   }
-  clearMeasurement() { this.clearHoverMeasure(); this.clearSnapMarker(); this.measurePoints = []; this.measureSnapTypes = []; if (this.measureLine) { this.scene.remove(this.measureLine); this.release(this.measureLine); this.measureLine = null; } this.callbacks.onMeasure?.(null); }
+  clearMeasurement() { this.requestRender(); this.clearHoverMeasure(); this.clearSnapMarker(); this.measurePoints = []; this.measureSnapTypes = []; if (this.measureLine) { this.scene.remove(this.measureLine); this.release(this.measureLine); this.measureLine = null; } this.callbacks.onMeasure?.(null); }
   snapPoint(hit) {
     const point = hit.point.clone(), mesh = hit.object;
     if (!mesh) return { point, type: '面' };
@@ -308,6 +343,7 @@ export class WorkshopViewport {
   }
   // Inspection is presentation-only: it never changes part transforms or visibility choices.
   applyAppearance() {
+    this.requestRender();
     const selectionActive=!!this.selectedId||this.highlightIds.size>0||!!this.jointGroup?.partIds?.size;
     for (const mesh of this.meshes) {
       const involved = this.inspection?.partIds.has(mesh.userData.partId);
@@ -427,6 +463,7 @@ export class WorkshopViewport {
     }
   }
   updateHardwareLayout() {
+    this.requestRender();
     this.release(this.hardwareGuides); this.hardwareGuides.clear();
     this.updatePartDisplayLayout();
     for (const object of this.hardwareObjects) {
@@ -539,6 +576,7 @@ export class WorkshopViewport {
     this.cameraMotion = null;
   }
   moveCamera(target, position) {
+    this.requestRender();
     this.cancelCameraMotion();
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       this.controls.target.copy(target); this.camera.position.copy(position); this.controls.update(); return;
@@ -574,5 +612,5 @@ export class WorkshopViewport {
       if(this.cameraMotion){this.camera.position.copy(this.cameraMotion.position);this.controls.target.copy(this.cameraMotion.target);this.cancelCameraMotion();}this.camera.lookAt(this.controls.target);this.camera.updateMatrixWorld();this.renderer.render(this.scene,this.camera);return this.renderer.domElement.toDataURL('image/png');
     }finally{this.inspection=original.inspection;this.jointGroup=original.jointGroup;this.exploded=original.exploded;this.selectedId=original.selected;this.highlightIds=original.highlight;this.dimensionLines.visible=original.dimensionVisible;this.updateHardwareLayout();this.applyAppearance();this.camera.position.fromArray(original.view.position);this.controls.target.fromArray(original.view.target);this.controls.update();this.renderer.render(this.scene,this.camera);}
   }
-  dispose() { this.cancelCameraMotion(); this.renderer.setAnimationLoop(null); this.resizeObserver.disconnect();this.themeObserver.disconnect();this.themeMedia.removeEventListener('change',this.themeListener); this.controls.dispose(); this.transform.dispose(); this.clearMeasurement();this.release(this.group); this.release(this.hardwareGroup); this.release(this.hardwareGuides);this.release(this.dimensionLines);this.release(this.grid);this.dimensionLayer.remove();this.jointIndexLayer.remove(); this.renderer.dispose();this.renderer.domElement.remove(); }
+  dispose() { this.disposed=true;cancelAnimationFrame(this.frameRequest);document.removeEventListener('visibilitychange',this.visibilityListener);this.cancelCameraMotion(); this.resizeObserver.disconnect();this.themeObserver.disconnect();this.themeMedia.removeEventListener('change',this.themeListener); this.controls.dispose(); this.transform.dispose(); this.clearMeasurement();this.release(this.group); this.release(this.hardwareGroup); this.release(this.hardwareGuides);this.release(this.dimensionLines);this.release(this.grid);this.dimensionLayer.remove();this.jointIndexLayer.remove(); this.renderer.dispose();this.renderer.domElement.remove(); }
 }

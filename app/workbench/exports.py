@@ -395,7 +395,12 @@ async def create_export(project_id: UUID, body: ExportRequest):
     package['status'] = 'ready'
     document = package_html(snapshot, package, images)
     try:
-        pdf = await render_pdf(document)
+        from app.workbench.runtime import request_data
+        if request_data.get() is not None:
+            from app.workbench.vector_pdf import drawing_pdf
+            pdf = drawing_pdf(snapshot, package)
+        else:
+            pdf = await render_pdf(document)
     except Exception as exc:
         raise HTTPException(503, 'PDF 生成失败，设计已保留。请确认 Chromium 打印组件已安装后重试。') from exc
     archive = archive_bytes(snapshot, package, pdf, document, images)

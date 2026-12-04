@@ -12,3 +12,10 @@ __pycache__/
 htmlcov/
 .DS_Store
 Thumbs.db
+node_modules/
+public/
+demo/out/
+.vercel/
+dist/
+build/
+.release/

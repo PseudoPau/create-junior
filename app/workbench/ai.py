@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
@@ -20,7 +19,9 @@ from app.workbench.proposals import build_proposal, proposal_schema
 from app.workbench.store import WorkbenchStore
 
 
-CONFIG_PATH = Path(__file__).resolve().parents[2] / ".data" / "ai-config.json"
+from app.workbench.paths import data_dir
+
+CONFIG_PATH = data_dir() / "ai-config.json"
 
 
 def load_saved_config() -> dict[str, str]:

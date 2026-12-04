@@ -8,13 +8,14 @@ from threading import RLock
 from uuid import UUID, uuid4
 from app.workbench.models import Project, now
 from app.workbench.revisions import invalidate_connections
+from app.workbench.paths import data_dir
 
 class RevisionConflict(ValueError):
     pass
 
 class WorkbenchStore:
     def __init__(self, root: Path | None = None):
-        self.root = root or Path(os.getenv("CREATE_JUNIOR_DATA_DIR", ".data")) / "workbench"
+        self.root = root if root is not None else data_dir() / "workbench"
         self.lock = RLock()
 
     def directory(self, project_id: str) -> Path:

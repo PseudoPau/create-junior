@@ -29,6 +29,12 @@ export function createSettingsPanel({ api, getProject, onImportProject, onAIChan
   function setDirty(value) { dirty = value; find('[data-draft]').hidden = !value; }
   function updateAI(ai) {
     find('[data-status]').textContent = ai.label || '尚未读取';
+    if(ai.public_demo){
+      find('[data-tab="commercial"]').hidden=true;
+      for(const control of panel.querySelectorAll('[data-provider],[data-base],[data-model],[data-key]'))control.closest('label').hidden=true;
+      find('[data-test]').hidden=true;find('[data-save]').hidden=true;
+      find('[data-status]').textContent='公开案例使用预置结果；模型与仓库保存在当前浏览器。下载源码后可在本地配置自己的 AI。';
+    }
     if (!dirty) {
       find('[data-provider]').value = ai.provider || ai.mode || 'openai_compatible';
       find('[data-base]').value = ai.base_url || '';

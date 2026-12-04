@@ -113,6 +113,7 @@ class ModuleConstraint(Record):
         return self
 
 class FitSuggestion(Record):
+    source: Literal['ai', 'demo'] = Field(default='ai', exclude_if=lambda value: value == 'ai')
     key: Literal["seat_height_mm", "seat_width_mm", "seat_depth_mm", "back_angle_deg", "seat_tilt_deg", "seat_back_angle_deg"]
     value: float = Field(ge=-180, le=2000)
     reason: str = Field(min_length=1, max_length=1000)

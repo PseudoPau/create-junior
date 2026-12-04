@@ -2,6 +2,10 @@
 
 把喜欢的成品家具，做成适合自己的版本。
 
+[在线介绍与体验](https://pseudopau.github.io/create-junior/) · [独立打开工作台](https://junior-workbench.vercel.app) · [下载同版源码](https://pseudopau.github.io/create-junior/junior-source.zip)
+
+公开版提供 CAFE CHAIR 入门流程和 Studio Chair 进阶案例，支持浏览器内保存、部分采用示例调整、编辑、检查与 PDF/ZIP 出包。复原与适己使用明确标识的预置结果，不调用在线 AI；自己的参考与 AI 配置可下载后在本地使用。当前提供源码运行，独立安装包尚未发布。部署与构建见 [部署说明](docs/deployment.md)。
+
 Create Junior 帮普通用户把一把喜欢的成品椅子原样复原成可编辑模型，只改不适合自己的地方，再生成能交给加工店的加工包。首发只做餐椅。项目独立运行，数据保存在本机。
 
 > 当前交互采用“AI 准备间 → 编辑或生产准备”：AI 负责复原与适己，完成后可进入编辑器，也可继续核对做法并生成加工包。在线通道尚未完成真实密钥调用验收；固定案例独立提供，不作为参考识别结果。
@@ -90,6 +94,8 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --env-file .env
 已有 `.env` 时保留原配置，跳过复制。macOS/Linux 可用 `cp .env.example .env` 创建初始配置。
 
 打开 [本地工作台](http://127.0.0.1:8000/)。首次体验可选择 CAFE CHAIR 案例；不需要在线模型密钥。项目数据保存在 `.data/`，不会随源码提交。
+
+项目、仓库和本机 AI 配置默认保存在项目目录的 `.data/`。也可在启动前设置 `CREATE_JUNIOR_DATA_DIR`，把它们统一放到其他可写目录；更改目录不会自动迁移旧数据。早期版本的项目数据默认相对于启动工作目录，若曾在其他目录启动，请先找到原来的 `.data/workbench` 再迁移。请勿将包含 AI 密钥的 `ai-config.json` 提交或公开。
 
 ## AI 如何参与
 
