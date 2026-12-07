@@ -1,10 +1,16 @@
-# Create Junior
+# CreateJunior
 
 把喜欢的东西，做成适合自己的版本。
 
 以家具为起点的物品再创作工作台：从参考形成方案，按身体与场景调整，在三维编辑器中检查，再准备图纸与清单。
 
 [项目介绍](https://pseudopau.github.io/create-junior/) · [CAFE CHAIR · AI 工作台](https://junior-workbench.vercel.app/?sample=cafe-chair&ready=1) · [折叠椅机构体验](https://junior-workbench.vercel.app/editor?sample=ps2026-folding) · [反馈](https://github.com/PseudoPau/create-junior/issues)
+
+## 最终交付与推进顺序
+
+目标是把“参考复原 → 适己调整 → 三维复核 → 同版图纸与清单”连成可编辑、可追溯的工作流。AI 提出候选，人预览并采用；模型、检查、版本和加工资料来自同一份设计。当前公开案例已经上线，通用参考复原与真实制造效果仍需逐案验证。
+
+下一步优先用独立真实参考检验复原质量、身体尺寸调整和关联部件联动，补齐缺失测量与做法依据，再验证实际制作。保留当前平面转轴 / 销槽机构范围；扩展案例不能被描述为已具备任意家具或任意机构复原能力。公开演示与本地 AI 接入继续分别说明。
 
 ## 可以体验什么
 
@@ -40,6 +46,10 @@ uv run python scripts/prepare_release.py
 ```
 
 构建生成 `public/`，发布目录为 `.release/`。浏览器验收脚本：`scripts/verify_motion.py` 检查真实拖动、联动、参数编辑、版本恢复和制造门槛；`scripts/verify_public_demo.py` 检查公开案例、编辑与下载。运行方式见 [部署与验证](docs/deployment.md)。
+
+## 文档入口
+
+[当前架构](docs/architecture.md) · [机构与制造边界](docs/mechanisms.md) · [本地会话 Agent](docs/session-agent.md) · [部署与验收](docs/deployment.md)。会话任务需要当前聊天实际领取处理，网页不会自动唤醒 Agent；在线预置案例也不代表已分析新参考。
 
 ## 仓库与维护
 
