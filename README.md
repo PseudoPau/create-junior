@@ -29,7 +29,7 @@ git commit -m "docs: update Junior editorial page"
 git push origin gh-pages
 ```
 
-图 00 按需加载 https://junior-workbench.vercel.app 的真实公开工作台，默认打开 `?sample=cafe-chair&ready=1`，以 AI 模式呈现可直接修改的 CAFE CHAIR；折叠与滑动保留为其他选项。折叠、滑动、参数编辑和保存属于工作台能力；页面截图是入口海报，不伪装为在线 AI 结果。工作台源码修改后，需从 `main` 另行构建发布 Vercel。
+图 00 按需加载 https://junior-workbench.vercel.app 的真实公开工作台，默认打开 `?new=1`，从“选择打开示例”开始；忽略上次项目的自动恢复，保留浏览器中已有项目数据。访客选择 CAFE CHAIR 等案例后进入对应流程，折叠与滑动保留为其他选项。折叠、滑动、参数编辑和保存属于工作台能力；页面截图是入口海报，不伪装为在线 AI 结果。工作台源码修改后，需从 `main` 另行构建发布 Vercel。
 
 图 03.1 是 CAFE CHAIR 的实际流程截图；图 04.1 区分静态加工链路与新增折叠机构。截图来源与能力边界见 `media/README.md`。历史文档链接使用固定提交，避免主分支清理后失效。
 

@@ -3,10 +3,10 @@
   const cases = {
     folding: {url: 'https://junior-workbench.vercel.app/editor?sample=ps2026-folding', image: './media/folding-open.webp', label: 'PS 2026 / HINGE & PIN–SLOT', alt: '实际工作台中的 PS 2026 折叠椅，含折叠与滑动控制', instructions: '拖动折叠进度，观察座面、后架与滑销联动；可改尺寸、编辑限位并保存姿态。'},
     studio: {url: 'https://junior-workbench.vercel.app/editor?sample=studio-chair', image: './media/studio-editor.webp', label: 'STUDIO CHAIR / EDITABLE SAMPLE', alt: '已部署的 Junior 编辑器，显示 Studio Chair 的 17 个真实部件与连接', instructions: '旋转模型，选中部件，再用“移动”工具拖动坐标轴，预览位置变化。'},
-    cafe: {url: 'https://junior-workbench.vercel.app/?sample=cafe-chair&ready=1', image: './media/cafe-ready.webp', label: 'CAFE CHAIR / MAKE IT YOURS', alt: 'CAFE CHAIR 已载入 AI 工作台，可以直接修改部件尺寸', instructions: '从已载入的 CAFE CHAIR 开始。在 AI 模式下直接改部件尺寸，预览后采用，也可继续适己或进入编辑器。'}
+    examples: {url: 'https://junior-workbench.vercel.app/?new=1', image: './media/sample-entry.webp', label: 'OPEN A SAMPLE / START HERE', alt: 'Junior AI 工作台的示例选择入口，尚未载入模型', instructions: '先选择打开示例，再从 CAFE CHAIR、Studio Chair 或折叠椅机构开始体验。'}
   };
-  let selectedCase = 'cafe';
-  const statusLabel = () => ({folding:'PS 2026 · 真实折叠 / 滑动机构',studio:'Studio Chair · 真实编辑器',cafe:'CAFE CHAIR · AI 模式 / 可直接修改'})[selectedCase];
+  let selectedCase = 'examples';
+  const statusLabel = () => ({folding:'PS 2026 · 真实折叠 / 滑动机构',studio:'Studio Chair · 真实编辑器',examples:'选择打开示例 · AI 工作台'})[selectedCase];
   let frame = null;
   function selectCase(key) {
     if (!cases[key]) return;
@@ -65,7 +65,7 @@
     $('process-image').alt = mode.caption;
     $('process-image-link').href = $('process-image').getAttribute('src');
     $('process-caption').textContent = mode.caption;
-    $('process-launch').dataset.launchWorkbench = Number(button.dataset.mode) === 3 ? 'studio' : 'cafe';
+    $('process-launch').dataset.launchWorkbench = Number(button.dataset.mode) === 3 ? 'studio' : 'examples';
   }));
   document.querySelectorAll('[data-launch-workbench]').forEach(link => link.addEventListener('click', () => {
     selectCase(link.dataset.launchWorkbench);

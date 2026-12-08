@@ -1,6 +1,7 @@
 # 图版来源
 
-- `cafe-ready.webp`：CAFE CHAIR 已载入 AI 模式的实际工作台截图，可直接输入部件尺寸并预览、采用。入口为 https://junior-workbench.vercel.app/?sample=cafe-chair&ready=1 ，使用预置案例，不代表在线 AI 自动生成。
+- `sample-entry.webp`：从 https://junior-workbench.vercel.app/?new=1 捕获的真实 AI 工作台示例选择页；无模型预载入。用于页面默认试用入口海报。
+
 
 - `folding-open.webp`、`folding-mid.webp`、`folding-closed.webp` 与 `folding-closed-model.webp`：2026-12-04 从正式工作台 https://junior-workbench.vercel.app/editor?sample=ps2026-folding 捕获的展开、50% 折叠、收合截图。model 文件为浏览器直接截取的视口区域。对应 IKEA PS 2026 folding chair 106.178.94，公开资料近似重建，支持实际机构联动与编辑；轴距、槽长和五金未实测，不表示碰撞、锁止或制造验证。
 - `studio-editor.webp`、`cafe-reference.webp`、`cafe-fit.webp`、`cafe-fit-preview.webp`、`cafe-model.webp`、`cafe-transform.webp`：同日从正式公开工作台的新会话中捕获的预置案例操作截图。CAFE CHAIR、Studio Chair 与 PS 2026 折叠椅是独立案例。
