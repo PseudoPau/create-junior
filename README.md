@@ -4,7 +4,7 @@
 
 以家具为起点的物品再创作工作台：从参考形成方案，按身体与场景调整，在三维编辑器中检查，再准备图纸与清单。
 
-[项目介绍](https://pseudopau.github.io/create-junior/) · [CAFE CHAIR · AI 工作台](https://junior-workbench.vercel.app/?sample=cafe-chair&ready=1) · [折叠椅机构体验](https://junior-workbench.vercel.app/editor?sample=ps2026-folding) · [反馈](https://github.com/PseudoPau/create-junior/issues)
+[项目介绍](https://pseudopau.github.io/create-junior/) · [CAFE CHAIR · AI 工作台](https://junior-workbench.vercel.app/?sample=cafe-chair&ready=1) · [折叠椅机构体验](https://junior-workbench.vercel.app/editor?sample=ps2026-folding) · [反馈](https://github.com/PseudoPau/create-junior/issues) · [Atlas](https://pseudopau.github.io/Atlas/)
 
 ## 最终交付与推进顺序
 
