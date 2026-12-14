@@ -1,4 +1,4 @@
-# MakingJunior / Create Junior
+# Junior
 
 **把喜欢的东西，做成适合自己的版本。**
 
