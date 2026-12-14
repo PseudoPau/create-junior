@@ -1,6 +1,6 @@
 # 文档索引
 
-项目定位、用户研究与产品决策见 [MakingJunior 项目主页](https://pseudopau.github.io/create-junior/)；在线体验与本地启动见 [README](../README.md)。
+项目定位、用户研究与产品决策见 [Junior 项目主页](https://pseudopau.github.io/create-junior/)；在线体验与本地启动见 [README](../README.md)。
 
 | 文档 | 内容 |
 | --- | --- |
