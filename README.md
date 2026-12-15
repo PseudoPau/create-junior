@@ -8,6 +8,14 @@
 
 **[项目主页 · 产品研究与复盘](https://pseudopau.github.io/create-junior/)** · [在线工作台](https://junior-workbench.vercel.app/) · [文档](docs/README.md) · [反馈](https://github.com/PseudoPau/create-junior/issues) · [Atlas](https://pseudopau.github.io/Atlas/)
 
+## 产品成果
+
+- 同一 IKEA PS 2026 折叠椅设计任务中，Junior 相较通用 AI 的人工介入次数从 42 次降至 8 次（约 81%，作者确认的单案例复盘）。
+- 将用户必经的 16 项专业任务收敛为四个交付阶段，自主编辑按需进入；这不是实测点击次数或耗时。
+- 发布可编辑的公开工作台，支持三个家具案例；CAFE CHAIR 支持加工图纸、清单和装配资料输出。
+
+[实验与验证](docs/evaluation.md)记录对照口径与 Token 成本估算。
+
 ## 在线体验
 
 | 案例 | 可以体验 |
@@ -20,7 +28,7 @@
 
 ## 产品架构
 
-**Golden Path：提供参考 → 描述需求 → 生成方案 → 确认与调整 → 获得加工资料。**
+**Golden Path：提供参考 → 描述需求 → 确认方案 → 获取加工资料。**
 
 - AI 与领域知识：理解参考、构件、连接及用户要求，生成结构化设计候选。
 - 共享设计状态：几何、材料、连接与约束由同一 Project 管理，候选经检查和用户采用后写入新版本。
